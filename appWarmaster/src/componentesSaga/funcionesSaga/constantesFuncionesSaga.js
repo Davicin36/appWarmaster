@@ -287,7 +287,8 @@ export const BANDA_LABELS = {
 
     // ── Cruzadas ──────────────────────────────────────────
     "BIZANTINOS": { en: "BYZANTINES" },
-    "CRUZADOS": { en: "CRUSADERS" },
+    "CRUZADOS BÁLTICOS": { en: "BALTIC CRUSADERS" },
+    "CRUZADOS DE TIERRA SANTA": { en: "CRUSADERS OF THE HOLY LAND" },
     "ORDENSTAAT": { en: "ORDENSTAAT" },
     "MOROS": { en: "MOORS" },
     "MILITES CHRISTI": { en: "MILITES CHRISTI" },
@@ -778,7 +779,8 @@ export const BANDAS_POR_EPOCA = {
     ],
     "Cruzadas": [
         { nombre: "BIZANTINOS" },
-        { nombre: "CRUZADOS" },
+        { nombre: "CRUZADOS BÁTICOS" },
+        { nombre: "CRUZADOS DE TIERRA SANTA" },
         { nombre: "ORDENSTAAT" },
         { nombre: "MOROS" },
         { nombre: "MILITES CHRISTI", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
