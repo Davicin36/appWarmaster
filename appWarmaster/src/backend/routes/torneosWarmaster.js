@@ -80,6 +80,22 @@ cloudinary.v2.config({
 
 //=====OBTENER TORNEOS CON PAGINACIÓN=====
 
+// Mientras el torneo está pendiente, las misiones/escenarios solo los ven los organizadores
+const ocultarEscenariosSiPendiente = (torneo, userId) => {
+  const esOrganizador =
+    Number(torneo.created_by) === Number(userId) ||
+    Number(torneo.es_coorganizador) === 1 ||
+    Number(torneo.es_organizador) === 1;
+
+  if (torneo.estado === 'pendiente' && !esOrganizador) {
+    for (let r = 1; r <= 5; r++) torneo[`partida_ronda_${r}`] = null;
+    if (Array.isArray(torneo.frentes)) {
+      torneo.frentes = torneo.frentes.map(f => ({ ...f, escenarios: {} }));
+    }
+  }
+  return torneo;
+};
+
 router.get('/obtenerTorneos', async (req, res) => {
   try {
     console.log('📥 GET /api/torneosWarmaster/obtenerTorneos');
@@ -171,7 +187,7 @@ router.get('/obtenerTorneos', async (req, res) => {
     
     res.json(
       successResponse('Torneos obtenidos exitosamente', {
-        torneosWarmaster: torneos,
+        torneosWarmaster: torneos.map(t => ocultarEscenariosSiPendiente(t, userId)),
         paginacion: {
           paginaActual: parseInt(page),
           totalPaginas: totalPages,
@@ -256,7 +272,7 @@ router.get('/torneo/:torneoId', async (req, res) => {
     
     res.json(
       successResponse('Torneo obtenido exitosamente', {
-        torneo: torneo
+        torneo: ocultarEscenariosSiPendiente(torneo, userId)
       })
     );
     
@@ -461,9 +477,9 @@ router.post('/creandoTorneo', verificarToken,uploadMultiple.fields([
         partida_ronda_3,
         partida_ronda_4 || null,
         partida_ronda_5 || null,
-        req.file ? req.file.buffer : null,
-        req.file ? req.file.originalname : null,
-        req.file ? req.file.size : null,
+        basesPdf,
+        basesNombre,
+        baseTamaño,
         req.usuario.userId
       ]
     );
@@ -486,7 +502,7 @@ router.post('/creandoTorneo', verificarToken,uploadMultiple.fields([
 
         // Verificar si el usuario ya existe
         const [usuarioExistente] = await pool.execute(
-          'SELECT id, nombre, apellidos, email FROM usuarios WHERE LOWER(email) = ?',
+          'SELECT id, nombre, apellidos, email, estado_cuenta FROM usuarios WHERE LOWER(email) = ?',
           [emailLower]
         );
 
@@ -543,11 +559,6 @@ router.post('/creandoTorneo', verificarToken,uploadMultiple.fields([
               usuarioId: usuarioId
             });
 
-            organizadoresNoRegistrados.push({
-              email: emailLower,
-              usuarioId: usuarioId
-            });
-
           } catch (dbError) {
             console.error(`  ❌ Error creando usuario pendiente para ${emailLower}:`, dbError);
           }
@@ -569,7 +580,8 @@ router.post('/creandoTorneo', verificarToken,uploadMultiple.fields([
               fechaFin: fecha_fin,
               ubicacion,
               tipoTorneo: tipo_torneo,
-              rondasMax: rondas_max
+              rondasMax: rondas_max,
+              sistema: 'WARMASTER'
             });
           } catch (emailError) {
             console.error(`  ❌ Error enviando email a ${org.email}:`, emailError.message);
@@ -587,7 +599,8 @@ router.post('/creandoTorneo', verificarToken,uploadMultiple.fields([
               fechaFin: fecha_fin,
               ubicacion,
               tipoTorneo: tipo_torneo,
-              rondasMax: rondas_max
+              rondasMax: rondas_max,
+              sistema: 'WARMASTER'
             });
           } catch (emailError) {
             console.error(`  ❌ Error enviando email a ${org.email}:`, emailError.message);
@@ -603,7 +616,7 @@ router.post('/creandoTorneo', verificarToken,uploadMultiple.fields([
         tipo_torneo,
         ubicacion: ubicacion || null,
         imagen_url: imagenUrl,
-        tiene_bases_pdf: !!req.file,
+        tiene_bases_pdf: !!basesPdf,
         created_by: req.usuario.userId,
         organizadores: {
           activos: organizadoresRegistrados.length,
@@ -1091,12 +1104,6 @@ router.post('/:torneoId/organizadores', verificarToken, verificarOrganizadorTorn
       [torneoId, req.usuario.userId]
     );
 
-    // Si no es organizador Y tampoco es el creador original → DENEGAR
-    if (esOrganizador.length === 0 && creadorOriginal !== req.usuario.userId) {
-      return res.status(403).json(
-        errorResponse('Solo los organizadores del torneo pueden agregar más organizadores')
-      );
-    }
 
     // Obtener datos del usuario que está invitando (para el email)
     const [usuarioInvitador] = await pool.execute(
@@ -1173,7 +1180,8 @@ router.post('/:torneoId/organizadores', verificarToken, verificarOrganizadorTorn
               fechaFin: torneo[0].fecha_fin ? new Date(torneo[0].fecha_fin).toLocaleDateString('es-ES') : null,
               ubicacion: torneo[0].ubicacion,
               tipoTorneo: torneo[0].tipo_torneo,
-              rondasMax: torneo[0].rondas_max
+              rondasMax: torneo[0].rondas_max,
+            sistema: 'WARMASTER'
           });
         } catch (emailError) {
           console.error('⚠️ Error al enviar email:', emailError);
@@ -1230,7 +1238,8 @@ router.post('/:torneoId/organizadores', verificarToken, verificarOrganizadorTorn
             fechaFin: torneo[0].fecha_fin ? new Date(torneo[0].fecha_fin).toLocaleDateString('es-ES') : null,
             ubicacion: torneo[0].ubicacion || 'Por confirmar',
             tipoTorneo: torneo[0].tipo_torneo,
-            rondasMax: torneo[0].rondas_max
+            rondasMax: torneo[0].rondas_max,
+            sistema: 'WARMASTER'
           });
           console.log(`📧 Email de invitación enviado a: ${emailLimpio}`);
         } catch (emailError) {
@@ -1251,7 +1260,7 @@ router.post('/:torneoId/organizadores', verificarToken, verificarOrganizadorTorn
 
     const mensajes = {
       'activo': `✅ ${emailLimpio} agregado como organizador. Se le ha enviado una notificación.`,
-      'pendiente': `⏳ ${emailLimpio} agregado como organizador (cuenta pendiente de activación)`,
+      'pendiente_registro': `⏳ ${emailLimpio} agregado como organizador (cuenta pendiente de activación)`,
       'invitacion_nueva': `📧 Invitación enviada a ${emailLimpio}. Debe registrarse para acceder`
     };
 
@@ -1298,12 +1307,6 @@ router.delete('/:torneoId/organizadores/:organizadorId', verificarToken, verific
       [torneoId, req.usuario.userId]
     );
 
-    // Si NO es organizador Y tampoco es el creador original → DENEGAR
-    if (usuarioEsOrganizador.length === 0 && creadorOriginal !== req.usuario.userId) {
-      return res.status(403).json(
-        errorResponse('Solo los organizadores del torneo pueden eliminar organizadores')
-      );
-    }
 
     // Obtener información del organizador a eliminar
     const [organizador] = await pool.execute(
@@ -1342,14 +1345,14 @@ router.delete('/:torneoId/organizadores/:organizadorId', verificarToken, verific
 
     // ⚠️ OPCIONAL: No permitir que un organizador se elimine a sí mismo
     // (puedes comentar esto si quieres permitirlo)
-    if (usuarioIdAEliminar === req.usuario.userId) {
+    if (Number(usuarioIdAEliminar) === Number(req.usuario.userId)) {
       return res.status(400).json(
         errorResponse('No puedes eliminarte a ti mismo como organizador. Pídele a otro organizador que lo haga.')
       );
     }
 
 //SI SE ELIMINA AL CREADOR ORIGINAL, ASIGNAR NUEVO CREADOR
-    if (usuarioIdAEliminar === creadorOriginal) {
+    if (Number(usuarioIdAEliminar) === Number(creadorOriginal)) {
       // Obtener el siguiente organizador más antiguo
       const [nuevoCreador] = await pool.execute(
         `SELECT usuario_id 
@@ -1398,7 +1401,7 @@ router.delete('/:torneoId/organizadores/:organizadorId', verificarToken, verific
 
     res.json(successResponse('Organizador eliminado exitosamente', {
       email: emailUsuario,
-      nuevo_creador_asignado: usuarioIdAEliminar === creadorOriginal
+      nuevo_creador_asignado: Number(usuarioIdAEliminar) === Number(creadorOriginal)
     }));
 
   } catch (error) {
@@ -1473,7 +1476,8 @@ router.post('/:torneoId/organizadores/:organizadorId/reenviar', verificarToken, 
           fechaFin: info.fecha_fin ? new Date(info.fecha_fin).toLocaleDateString('es-ES') : null,
           ubicacion: info.ubicacion || 'Por confirmar',
           tipoTorneo: info.tipo_torneo,
-          rondasMax: info.rondas_max
+          rondasMax: info.rondas_max,
+          sistema: 'WARMASTER'
         });
       } else {
         // Usuario registrado pero pendiente
@@ -1486,7 +1490,8 @@ router.post('/:torneoId/organizadores/:organizadorId/reenviar', verificarToken, 
           fechaFin: info.fecha_fin ? new Date(info.fecha_fin).toLocaleDateString('es-ES') : null,
           ubicacion: info.ubicacion,
           tipoTorneo: info.tipo_torneo,
-          rondasMax: info.rondas_max
+          rondasMax: info.rondas_max,
+          sistema: 'WARMASTER'
         });
       }
 
@@ -1795,717 +1800,527 @@ router.put('/:torneoId/actualizarInscripcion', verificarToken, upload.single('li
     }
 });
 
-// =====AÑADIR JUGADOR INDIVIDUAL MANUALMENTE (ORGANIZADOR)=====
+// ==========================================
+// GESTIÓN DE JUGADORES - WARMASTER (organizadores y coorganizadores)
+// Permisos: verificarOrganizadorTorneo (creador, coorganizadores y superadmin)
+// ==========================================
+
+// ¿Es organizador del torneo? (creador o coorganizador)
+
+// Solo los jugadores de la partida (o un organizador del torneo) pueden registrar su resultado.
+// idsInscripcion = ids de jugador_torneo_X de la partida (jugador1_id, jugador2_id...)
+const puedeRegistrarPartida = async (conn, torneoId, userId, tablaJugadores, idsInscripcion) => {
+  const [org] = await conn.execute(
+    `SELECT 1 FROM torneos_sistemas WHERE id = ? AND created_by = ?
+     UNION
+     SELECT 1 FROM organizadores_torneos WHERE torneo_id = ? AND usuario_id = ?
+     LIMIT 1`,
+    [torneoId, userId, torneoId, userId]
+  );
+  if (org.length > 0) return true;
+
+  const ids = idsInscripcion.filter(id => id !== null && id !== undefined);
+  if (ids.length === 0) return false;
+  const [jug] = await conn.execute(
+    `SELECT 1 FROM ${tablaJugadores} WHERE torneo_id = ? AND jugador_id = ? AND id IN (${ids.map(() => '?').join(',')}) LIMIT 1`,
+    [torneoId, userId, ...ids]
+  );
+  return jug.length > 0;
+};
+
+const MENSAJE_SOLO_JUGADORES = 'Solo los jugadores de esta partida o un organizador pueden registrar el resultado';
+
+const esOrganizadorDelTorneo = async (conn, torneoId, userId) => {
+  const [rows] = await conn.execute(
+    `SELECT 1 FROM torneos_sistemas WHERE id = ? AND created_by = ?
+     UNION
+     SELECT 1 FROM organizadores_torneos WHERE torneo_id = ? AND usuario_id = ?
+     LIMIT 1`,
+    [torneoId, userId, torneoId, userId]
+  );
+  return rows.length > 0;
+};
+
+// Datos del torneo para los emails de invitación
+const obtenerInfoTorneoParaEmail = async (torneoId) => {
+  const [rows] = await pool.execute(
+    `SELECT t.*, u.nombre AS organizador_nombre, u.apellidos AS organizador_apellidos, u.email AS organizador_email
+     FROM torneos_sistemas t
+     LEFT JOIN usuarios u ON t.created_by = u.id
+     WHERE t.id = ?`,
+    [torneoId]
+  );
+  if (rows.length === 0) return null;
+
+  const t = rows[0];
+  return {
+    nombre_torneo: t.nombre_torneo,
+    sistema: t.sistema,
+    tipo_torneo: t.tipo_torneo,
+    ubicacion: t.ubicacion,
+    fecha_inicio: t.fecha_inicio,
+    fecha_fin: t.fecha_fin,
+    puntos_ejercito: t.puntos_ejercito,
+    puntos_banda: t.puntos_banda,
+    organizador: {
+      nombre: `${t.organizador_nombre || ''} ${t.organizador_apellidos || ''}`.trim(),
+      email: t.organizador_email
+    }
+  };
+};
+
+// =====AÑADIR JUGADOR INDIVIDUAL MANUALMENTE (ORGANIZADORES)=====
 
 router.post('/:torneoId/add-individual-participant', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
+  const { torneoId } = req.params;
+  const participante = req.body?.participante || {};
+
+  const nombre = (participante.nombre || '').trim();
+  const email = (participante.email || '').trim().toLowerCase() || null;
+
+  if (!nombre) {
+    return res.status(400).json(errorResponse('El nombre es obligatorio'));
+  }
+
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json(errorResponse('Email inválido'));
+  }
+
   const connection = await pool.getConnection();
-  
+
   try {
-    const { torneoId } = req.params;
-    const { participante } = req.body;
-    const usuarioOrganizadorId = req.usuario.userId;
-
-    // ✅ VALIDAR SOLO NOMBRE (sin apellidos)
-    if (!participante.nombre) {
-      return res.status(400).json({
-        success: false,
-        message: 'El nombre es obligatorio'
-      });
-    }
-
     await connection.beginTransaction();
 
-    // Verificar que el usuario es organizador del torneo y obtener datos completos
-    const [torneoCheck] = await connection.query(
-        `SELECT 
-          t.*, 
-          u.nombre as organizador_nombre, 
-          u.email as organizador_email
-        FROM torneos_sistemas t 
-        LEFT JOIN usuarios u ON t.created_by = u.id 
-        WHERE t.id = ?
-        GROUP BY t.id`,
-        [torneoId]
+    const [torneos] = await connection.execute(
+      `SELECT id, estado, participantes_max
+       FROM torneos_sistemas
+       WHERE id = ? AND sistema = 'WARMASTER'`,
+      [torneoId]
     );
 
-    if (torneoCheck.length === 0) {
+    if (torneos.length === 0) {
       await connection.rollback();
-      return res.status(404).json({
-        success: false,
-        message: 'Torneo no encontrado'
-      });
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
     }
 
-    if (torneoCheck[0].created_by !== usuarioOrganizadorId) {
+    const torneo = torneos[0];
+
+    if (torneo.estado !== 'pendiente') {
       await connection.rollback();
-      return res.status(403).json({
-        success: false,
-        message: 'No tienes permisos para añadir participantes a este torneo'
-      });
+      return res.status(400).json(errorResponse('Solo se pueden añadir participantes a torneos en estado PENDIENTE'));
     }
 
-    if (torneoCheck[0].estado !== 'pendiente') {
-      await connection.rollback();
-      return res.status(400).json({
-        success: false,
-        message: 'Solo se pueden añadir participantes a torneos en estado PENDIENTE'
-      });
+    // Plazas
+    if (torneo.participantes_max) {
+      const [[{ total }]] = await connection.execute(
+        'SELECT COUNT(*) AS total FROM jugador_torneo_warmaster WHERE torneo_id = ?',
+        [torneoId]
+      );
+      if (total >= torneo.participantes_max) {
+        await connection.rollback();
+        return res.status(400).json(errorResponse('El torneo está completo'));
+      }
     }
 
-    const torneo = torneoCheck[0];
-
-    let usuarioId;
+    // ¿Usuario existente?
+    let usuarioId = null;
     let esNuevoUsuario = false;
 
-    // Verificar si el usuario existe por email
-    if (participante.email) {
-      const [usuarioExistente] = await connection.query(
-        'SELECT id, estado_cuenta FROM usuarios WHERE email = ?',
-        [participante.email.toLowerCase()]
+    if (email) {
+      const [existente] = await connection.execute(
+        'SELECT id, estado_cuenta FROM usuarios WHERE LOWER(email) = ?',
+        [email]
       );
 
-      if (usuarioExistente.length > 0) {
-        usuarioId = usuarioExistente[0].id;
+      if (existente.length > 0) {
+        if (existente[0].estado_cuenta === 'suspendido') {
+          await connection.rollback();
+          return res.status(400).json(errorResponse('Este usuario está suspendido'));
+        }
 
-        // Verificar que no esté ya inscrito
-        const [yaInscrito] = await connection.query(
+        usuarioId = existente[0].id;
+
+        const [yaInscrito] = await connection.execute(
           'SELECT id FROM jugador_torneo_warmaster WHERE torneo_id = ? AND jugador_id = ?',
           [torneoId, usuarioId]
         );
 
         if (yaInscrito.length > 0) {
           await connection.rollback();
-          return res.status(400).json({
-            success: false,
-            message: 'Este usuario ya está inscrito en el torneo'
-          });
+          return res.status(400).json(errorResponse('Este usuario ya está inscrito en el torneo'));
         }
       }
     }
 
-    // Si no existe, crear nuevo usuario (SOLO con nombre, sin apellidos)
+    // Si no existe, se crea pendiente de registro
     if (!usuarioId) {
-      const passwordTemporal = Math.random().toString(36).slice(-12);
-      const passwordHash = await bcrypt.hash(passwordTemporal, 10);
+      const passwordHash = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10);
 
-      const [nuevoUsuario] = await connection.query(
-        `INSERT INTO usuarios (nombre, apellidos, email, password, estado_cuenta, created_at) 
+      const [nuevoUsuario] = await connection.execute(
+        `INSERT INTO usuarios (nombre, apellidos, email, password, estado_cuenta, created_at)
          VALUES (?, 'Pendiente', ?, ?, 'pendiente_registro', NOW())`,
-        [
-          participante.nombre,
-          participante.email || null,
-          passwordHash
-        ]
+        [nombre, email, passwordHash]
       );
+
       usuarioId = nuevoUsuario.insertId;
       esNuevoUsuario = true;
     }
 
-    // ✅ Insertar en jugador_torneo_warmaster
-    const [jugadorInsertado] = await connection.query(
+    // Inscripción
+    const [jugadorInsertado] = await connection.execute(
       `INSERT INTO jugador_torneo_warmaster (
-        torneo_id, 
-        jugador_id, 
-        ejercito, 
-        lista_ejercito, 
-        lista_nombre, 
-        lista_tamaño, 
-        pagado, 
-        puntos_victoria, 
-        puntos_masacre, 
-        created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
-      [
-        torneoId, 
-        usuarioId, 
-        participante.ejercito || 'Por definir', 
-        null,
-        null, 
-        null, 
-        null, 
-        0, 
-        0, 
-        0
-      ]
+         torneo_id, jugador_id, nombre_ejercito, ejercito, puntos_victoria, puntos_masacre,
+         lista_ejercito, lista_nombre, lista_tamaño,
+         pagado, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, NOW())`,
+      [torneoId, usuarioId, (participante.nombre_ejercito || 'Por definir').trim(), (participante.ejercito || 'Por definir').trim(), 0, 0]
     );
 
-    const jugadorTorneoId = jugadorInsertado.insertId;
-
-    // ✅ Insertar en clasificacion_jugadores_warmaster
-    await connection.query(
-      `INSERT INTO clasificacion_jugadores_warmaster (
-        torneo_id, 
-        jugador_id, 
-        partidas_jugadas, 
-        partidas_ganadas, 
-        partidas_empatadas, 
-        partidas_perdidas, 
-        puntos_victoria_totales, 
-        puntos_masacre_totales
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [torneoId, usuarioId, 0, 0, 0, 0, 0, 0]
+    // Fila inicial en la clasificación del sistema
+    await connection.execute(
+      `INSERT INTO clasificacion_jugadores_warmaster (torneo_id, jugador_id, partidas_jugadas, partidas_ganadas, partidas_empatadas, partidas_perdidas, puntos_victoria_totales, puntos_masacre_totales)
+       VALUES (?, ?, 0, 0, 0, 0, 0, 0)`,
+      [torneoId, usuarioId]
     );
 
     await connection.commit();
 
-    // ✅ ENVIAR EMAIL SI HAY CORREO
+    // Email de invitación (si falla, el jugador queda añadido igual)
     let emailEnviado = false;
-    if (participante.email) {
+    if (email) {
       try {
-        const destinatario = {
-          nombre: participante.nombre,
-          email: participante.email,
-          esNuevo: esNuevoUsuario,
-          ejercito: participante.ejercito || 'Por definir'
-        };
-
-        const torneoInfo = {
-          nombre_torneo: torneo.nombre_torneo,
-          sistema: torneo.sistema,
-          tipo_torneo: 'Individual',
-          ubicacion: torneo.ubicacion,
-          fecha_inicio: torneo.fecha_inicio,
-          fecha_fin: torneo.fecha_fin,
-          puntos_banda: torneo.puntos_banda,
-          organizador: {
-            nombre: torneo.organizador_nombre,
-            email: torneo.organizador_email
-          }
-        };
-
-        const resultado = await enviarInvitarJugador(destinatario, torneoInfo);
-        
-        if (resultado.success) {
-          emailEnviado = true;
-        }
-        
-        console.log('✅ Email enviado a:', participante.email);
+        const torneoInfo = await obtenerInfoTorneoParaEmail(torneoId);
+        const resultado = await enviarInvitarJugador(
+          { nombre, email, esNuevo: esNuevoUsuario, ejercito: participante.ejercito || null, nombre_ejercito: participante.nombre_ejercito || null },
+          torneoInfo
+        );
+        emailEnviado = !!resultado?.success;
       } catch (emailError) {
-        console.error('❌ Error al enviar email:', emailError);
+        console.error('❌ Error al enviar email de invitación:', emailError);
       }
     }
 
-    res.json({
-      success: true,
-      message: emailEnviado
+    res.json(successResponse(
+      emailEnviado
         ? 'Jugador añadido correctamente. Se ha enviado un email de invitación.'
         : 'Jugador añadido correctamente.',
-      data: {
-        jugadorTorneoId,
-        usuarioId,
-        esNuevoUsuario,
-        emailEnviado
-      }
-    });
+      { jugadorTorneoId: jugadorInsertado.insertId, usuarioId, esNuevoUsuario, emailEnviado }
+    ));
 
   } catch (error) {
     await connection.rollback();
     console.error('❌ Error al añadir jugador individual:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error al añadir jugador',
-      error: error.message
-    });
+    res.status(500).json(errorResponse('Error al añadir jugador'));
   } finally {
     connection.release();
   }
 });
 
-// ===== REENVIAR EMAIL A UN JUGADOR INDIVIDUAL (ORGANIZADOR) =====
+// ===== REENVIAR INVITACIÓN A TODOS LOS JUGADORES (ORGANIZADORES) =====
+// ⚠️ Debe ir ANTES que la ruta individual (/jugadores/:jugadorId/...)
 
-router.post('/:torneoId/jugadores/:jugadorId/reenviarInvitacionInd', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
-  const connection = await pool.getConnection();
-  
-  try {
-    const { torneoId, jugadorId } = req.params;
-
-    console.log('📧 Reenviando invitación al jugador:', { torneoId, jugadorId });
-
-    // Obtener datos del jugador en el torneo
-    const [jugadorData] = await connection.query(
-      `SELECT jts.id, jts.usuario_id, u.nombre, u.apellidos, u.email, u.estado_cuenta, jts.ejercito
-       FROM jugador_torneo_warmaster jts
-       INNER JOIN usuarios u ON jts.usuario_id = u.id
-       WHERE jts.id = ? AND jts.torneo_id = ?`,
-      [jugadorId, torneoId]
-    );
-
-    if (jugadorData.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Jugador no encontrado en este torneo'
-      });
-    }
-
-    const jugador = jugadorData[0];
-    const esNuevoUsuario = jugador.estado_cuenta === 'pendiente_registro';
-
-    // Obtener datos del torneo
-    const [torneoData] = await connection.query(
-      `SELECT 
-          t.*, 
-          u.nombre as organizador_nombre,
-          u.apellidos as organizador_apellidos,
-          u.email as organizador_email 
-       FROM torneos_sistemas t 
-       LEFT JOIN usuarios u ON t.created_by = u.id 
-       WHERE t.id = ?`,
-      [torneoId]
-    );
-
-    if (torneoData.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Torneo no encontrado'
-      });
-    }
-
-    const torneo = torneoData[0];
-    const torneoInfo = {
-      nombre_torneo: torneo.nombre_torneo,
-      sistema: torneo.sistema,
-      tipo_torneo: torneo.tipo_torneo,
-      ubicacion: torneo.ubicacion,
-      fecha_inicio: torneo.fecha_inicio,
-      fecha_fin: torneo.fecha_fin,
-      puntos_banda: torneo.puntos_banda,
-      organizador: {
-        nombre: `${torneo.organizador_nombre} ${torneo.organizador_apellidos}`.trim(),
-        email: torneo.organizador_email
-      }
-    };
-
-    // Enviar email
-    const destinatario = {
-      nombre: `${jugador.nombre} ${jugador.apellidos}`.trim(),
-      email: jugador.email,
-      esNuevo: esNuevoUsuario,
-      epoca: jugador.epoca,
-      banda: jugador.faccion
-    };
-
-    const resultado = await enviarInvitarJugador(destinatario, torneoInfo);
-
-    if (resultado.success) {
-      res.json({
-        success: true,
-        message: `Invitación reenviada correctamente a ${destinatario.nombre} ${destinatario.apellidos}`,
-        data: {
-          jugador: destinatario.nombre,
-          email: destinatario.email,
-          esNuevo: destinatario.esNuevo
-        }
-      });
-    } else {
-      res.status(500).json({
-        success: false,
-        message: 'No se pudo reenviar la invitación',
-        error: resultado.error
-      });
-    }
-
-  } catch (error) {
-    console.error('❌ Error al reenviar invitación individual:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error al reenviar invitación individual',
-      error: error.message
-    });
-  } finally {
-    connection.release();
-  }
-});
-
-// ===== REENVIAR EMAIL A TODOS LOS JUGADORES (ORGANIZADOR) =====
-
-router.post('/:torneoId/reenviarTodosJugadores', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
-  const connection = await pool.getConnection();
-
+const reenviarInvitacionTodos = async (req, res) => {
   try {
     const { torneoId } = req.params;
 
-    console.log('📧 Reenviando invitaciones a todos los jugadores del torneo:', torneoId);
+    const torneoInfo = await obtenerInfoTorneoParaEmail(torneoId);
+    if (!torneoInfo) {
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
+    }
 
-    // Obtener todos los jugadores del torneo
-    const [jugadores] = await connection.query(
-      `SELECT jts.id, jts.usuario_id, u.nombre, u.apellidos, u.email, u.estado_cuenta, jts.epoca, jts.faccion
-       FROM jugador_torneo_warmaster jts
-       INNER JOIN usuarios u ON jts.usuario_id = u.id
-       WHERE jts.torneo_id = ?
+    const [jugadores] = await pool.execute(
+      `SELECT jtw.id, jtw.ejercito, jtw.nombre_ejercito, u.nombre, u.apellidos, u.email, u.estado_cuenta
+       FROM jugador_torneo_warmaster jtw
+       INNER JOIN usuarios u ON jtw.jugador_id = u.id
+       WHERE jtw.torneo_id = ?
        ORDER BY u.nombre ASC`,
       [torneoId]
     );
 
     if (jugadores.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'No se encontraron jugadores en este torneo'
-      });
+      return res.status(404).json(errorResponse('No hay jugadores en este torneo'));
     }
 
-    // Obtener datos del torneo
-    const [torneoData] = await connection.query(
-      `SELECT 
-          t.*, 
-          u.nombre as organizador_nombre,
-          u.apellidos as organizador_apellidos,
-          u.email as organizador_email 
-       FROM torneos_sistemas t 
-       LEFT JOIN usuarios u ON t.created_by = u.id 
-       WHERE t.id = ?`,
+    const totales = { enviados: 0, fallidos: 0, pendientesRegistro: 0, registrados: 0 };
+    const resultadosPorJugador = [];
+
+    // Uno a uno para no saturar el servidor de correo
+    for (const j of jugadores) {
+      const nombre = `${j.nombre || ''} ${j.apellidos || ''}`.trim();
+      const esNuevo = j.estado_cuenta === 'pendiente_registro';
+      if (esNuevo) totales.pendientesRegistro++; else totales.registrados++;
+
+      if (!j.email) {
+        totales.fallidos++;
+        resultadosPorJugador.push({ nombre, email: null, enviado: false, error: 'Sin email' });
+        continue;
+      }
+
+      try {
+        const r = await enviarInvitarJugador(
+          { nombre, email: j.email, esNuevo, ejercito: j.ejercito, nombre_ejercito: j.nombre_ejercito },
+          torneoInfo
+        );
+        if (r?.success) {
+          totales.enviados++;
+          resultadosPorJugador.push({ nombre, email: j.email, enviado: true, error: null });
+        } else {
+          totales.fallidos++;
+          resultadosPorJugador.push({ nombre, email: j.email, enviado: false, error: r?.error || 'Error al enviar' });
+        }
+      } catch (err) {
+        totales.fallidos++;
+        resultadosPorJugador.push({ nombre, email: j.email, enviado: false, error: err.message });
+        console.error(`❌ Error al enviar invitación a ${j.email}:`, err.message);
+      }
+    }
+
+    res.json(successResponse(
+      `Invitaciones procesadas: ${totales.enviados} enviadas, ${totales.fallidos} fallidas`,
+      { totales, resultadosPorJugador }
+    ));
+
+  } catch (error) {
+    console.error('❌ Error al reenviar invitaciones:', error);
+    res.status(500).json(errorResponse('Error al reenviar las invitaciones'));
+  }
+};
+
+// URL nueva y la antigua (por compatibilidad con el frontend actual)
+router.post('/:torneoId/jugadores/reenviarInvitacionTodos', verificarToken, verificarOrganizadorTorneo, reenviarInvitacionTodos);
+router.post('/:torneoId/reenviarTodosJugadores', verificarToken, verificarOrganizadorTorneo, reenviarInvitacionTodos);
+
+// ===== REENVIAR INVITACIÓN A UN JUGADOR (ORGANIZADORES) =====
+
+router.post('/:torneoId/jugadores/:jugadorId/reenviarInvitacionInd', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
+  try {
+    const { torneoId, jugadorId } = req.params; // jugadorId = jugador_torneo_warmaster.id
+
+    const [jugadorData] = await pool.execute(
+      `SELECT jtw.id, jtw.ejercito, jtw.nombre_ejercito, u.nombre, u.apellidos, u.email, u.estado_cuenta
+       FROM jugador_torneo_warmaster jtw
+       INNER JOIN usuarios u ON jtw.jugador_id = u.id
+       WHERE jtw.id = ? AND jtw.torneo_id = ?`,
+      [jugadorId, torneoId]
+    );
+
+    if (jugadorData.length === 0) {
+      return res.status(404).json(errorResponse('Jugador no encontrado en este torneo'));
+    }
+
+    const j = jugadorData[0];
+
+    if (!j.email) {
+      return res.status(400).json(errorResponse('Este jugador no tiene email, no se le puede enviar la invitación'));
+    }
+
+    const torneoInfo = await obtenerInfoTorneoParaEmail(torneoId);
+    if (!torneoInfo) {
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
+    }
+
+    const nombre = `${j.nombre || ''} ${j.apellidos || ''}`.trim();
+
+    const resultado = await enviarInvitarJugador(
+      { nombre, email: j.email, esNuevo: j.estado_cuenta === 'pendiente_registro', ejercito: j.ejercito, nombre_ejercito: j.nombre_ejercito },
+      torneoInfo
+    );
+
+    if (!resultado?.success) {
+      return res.status(500).json(errorResponse('No se pudo reenviar la invitación'));
+    }
+
+    res.json(successResponse(`Invitación reenviada correctamente a ${nombre}`, { jugador: nombre, email: j.email }));
+
+  } catch (error) {
+    console.error('❌ Error al reenviar invitación individual:', error);
+    res.status(500).json(errorResponse('Error al reenviar la invitación'));
+  }
+});
+
+//======ACTUALIZAR EL PAGO INSCRIPCION (organizadores y coorganizadores)=====
+
+router.patch('/:torneoId/jugadores/:jugadorId/pago', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
+  try {
+    const { torneoId, jugadorId } = req.params; // jugadorId = jugador_torneo_warmaster.id
+    const { pagado } = req.body;
+
+    if (!['pendiente', 'pagado'].includes(pagado)) {
+      return res.status(400).json(errorResponse('Valor de pago inválido'));
+    }
+
+    const [result] = await pool.execute(
+      `UPDATE jugador_torneo_warmaster SET pagado = ? WHERE torneo_id = ? AND id = ?`,
+      [pagado === 'pagado' ? 1 : 0, torneoId, jugadorId]
+    );
+
+    if (result.affectedRows === 0) {
+      return res.status(404).json(errorResponse('Inscripción no encontrada'));
+    }
+
+    res.json(successResponse(`Estado de pago actualizado a: ${pagado}`, {
+      inscripcionId: Number(jugadorId),
+      pagado
+    }));
+
+  } catch (error) {
+    console.error('❌ Error al actualizar pago:', error);
+    res.status(500).json(errorResponse('Error al actualizar estado de pago'));
+  }
+});
+
+// ====== VERIFICAR SI TODOS LOS PARTICIPANTES HAN PAGADO (organizadores y coorganizadores) ======
+
+router.get('/:torneoId/verificarPagos', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
+  try {
+    const { torneoId } = req.params;
+
+    const [torneo] = await pool.execute(
+      `SELECT id FROM torneos_sistemas WHERE id = ? AND sistema = 'WARMASTER'`,
       [torneoId]
     );
 
-    if (torneoData.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'Torneo no encontrado'
-      });
+    if (!torneo.length) {
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
     }
 
-    const torneo = torneoData[0];
-    const torneoInfo = {
-      nombre_torneo: torneo.nombre_torneo,
-      sistema: torneo.sistema,
-      tipo_torneo: torneo.tipo_torneo,
-      ubicacion: torneo.ubicacion,
-      fecha_inicio: torneo.fecha_inicio,
-      fecha_fin: torneo.fecha_fin,
-      puntos_banda: torneo.puntos_banda,
-      organizador: {
-        nombre: `${torneo.organizador_nombre} ${torneo.organizador_apellidos}`.trim(),
-        email: torneo.organizador_email
-      }
-    };
+    const [jugadores] = await pool.execute(
+      `SELECT COUNT(*) AS total, SUM(CASE WHEN pagado = 1 THEN 1 ELSE 0 END) AS pagados
+       FROM jugador_torneo_warmaster WHERE torneo_id = ?`,
+      [torneoId]
+    );
 
-    // Enviar emails
-    const resultadosPorJugador = [];
-    let totalEnviados = 0;
-    let totalFallidos = 0;
-    let totalPendientes = 0;
-    let totalRegistrados = 0;
+    const total = Number(jugadores[0].total) || 0;
+    const pagados = Number(jugadores[0].pagados) || 0;
 
-    for (const jugador of jugadores) {
-      try {
-        const esNuevo = jugador.estado_cuenta === 'pendiente_registro';
-        const destinatario = {
-          nombre: `${jugador.nombre} ${jugador.apellidos}`.trim(),
-          email: jugador.email,
-          esNuevo,
-          epoca: jugador.epoca,
-          banda: jugador.faccion
-        };
-
-        const resultado = await enviarInvitarJugador(destinatario, torneoInfo);
-
-        if (resultado.success) {
-          totalEnviados++;
-          if (esNuevo) totalPendientes++;
-          else totalRegistrados++;
-
-          resultadosPorJugador.push({
-            jugador: destinatario.nombre,
-            email: destinatario.email,
-            enviado: true
-          });
-        } else {
-          totalFallidos++;
-          resultadosPorJugador.push({
-            jugador: destinatario.nombre,
-            email: destinatario.email,
-            enviado: false,
-            error: resultado.error
-          });
-        }
-
-      } catch (err) {
-        totalFallidos++;
-        resultadosPorJugador.push({
-          jugador: `${jugador.nombre} ${jugador.apellidos}`,
-          email: jugador.email,
-          enviado: false,
-          error: err.message
-        });
-        console.error(`❌ Error al enviar invitación a ${jugador.email}:`, err.message);
-      }
-    }
-
-    res.json({
-      success: true,
-      message: `Se reenviaron invitaciones a ${totalEnviados} jugadores del torneo`,
-      data: {
-        totales: {
-          enviados: totalEnviados,
-          fallidos: totalFallidos,
-          pendientes: totalPendientes,
-          registrados: totalRegistrados
-        },
-        resultadosPorJugador
-      }
-    });
+    res.json(successResponse('Estadísticas de pago obtenidas', {
+      todosPagados: total > 0 && total === pagados,
+      total,
+      pagados,
+      pendientes: total - pagados
+    }));
 
   } catch (error) {
-    console.error('❌ Error al reenviar invitaciones a todos los jugadores:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error al reenviar invitaciones a todos los jugadores',
-      error: error.message
-    });
+    console.error('❌ Error al verificar pagos:', error);
+    res.status(500).json(errorResponse('Error al verificar pagos'));
+  }
+});
+
+// =====ELIMINAR TORNEO (organizadores y coorganizadores)======
+
+router.delete('/:torneoId/eliminarTorneo', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
+  const { torneoId } = req.params;
+  const connection = await pool.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    const [torneoExistente] = await connection.execute(
+      `SELECT nombre_torneo FROM torneos_sistemas WHERE id = ? AND sistema = 'WARMASTER'`,
+      [torneoId]
+    );
+
+    if (torneoExistente.length === 0) {
+      await connection.rollback();
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
+    }
+
+    const [[{ total }]] = await connection.execute(
+      'SELECT COUNT(*) AS total FROM jugador_torneo_warmaster WHERE torneo_id = ?',
+      [torneoId]
+    );
+
+    if (total > 0) {
+      await connection.rollback();
+      return res.status(400).json(errorResponse('No se puede eliminar un torneo que ya tiene participantes inscritos'));
+    }
+
+    // Primero las filas que dependen del torneo
+    await connection.execute('DELETE FROM organizadores_torneos WHERE torneo_id = ?', [torneoId]);
+    await connection.execute('DELETE FROM torneos_sistemas WHERE id = ?', [torneoId]);
+
+    await connection.commit();
+
+    const nombre = torneoExistente[0].nombre_torneo;
+    res.json(successResponse(`Torneo "${nombre}" eliminado exitosamente`));
+
+  } catch (error) {
+    await connection.rollback();
+    console.error('❌ Error al eliminar torneo:', error);
+    res.status(500).json(errorResponse(manejarErrorDB(error)));
   } finally {
     connection.release();
   }
 });
 
-//======ACTUALIZAR EL PAGO INSCRIPCION (solo organizadores)=====
-
-router.patch('/:torneoId/jugadores/:jugadorId/pago', verificarToken, async (req, res) => {
-    try {
-        const { torneoId, jugadorId } = req.params;
-        const { pagado } = req.body;
-
-        console.log('📥 Datos recibidos:', { torneoId, jugadorId, pagado, userId: req.userId }); // 👈 LOG
-
-        // Validar valor
-        if (!['pendiente', 'pagado'].includes(pagado)) {
-            return res.status(400).json(errorResponse('Valor de pago inválido'));
-        }
-
-        const valorPagado = pagado === 'pagado' ? 1 : 0;
-
-        // Verificar que el usuario es organizador del torneo
-        const [torneo] = await pool.execute(
-            'SELECT created_by FROM torneos_sistemas WHERE id = ?',
-            [torneoId]
-        );
-        
-        console.log('🏆 Torneo encontrado:', torneo[0]); // 👈 LOG
-        
-        if (!torneo[0]) { // 👈 AGREGAR VALIDACIÓN
-            return res.status(404).json(errorResponse('Torneo no encontrado'));
-        }
-        
-        if (torneo[0].created_by !== req.userId) {
-            return res.status(403).json(errorResponse('No tienes permisos'));
-        }
-
-        // Actualizar estado de pago
-        const [result] = await pool.execute(`
-            UPDATE jugador_torneo_warmaster 
-            SET pagado = ?
-            WHERE torneo_id = ? AND id = ?
-        `, [valorPagado, torneoId, jugadorId]);
-
-        console.log('✅ Resultado UPDATE:', result); // 👈 LOG
-
-        if (result.affectedRows === 0) {
-            return res.status(404).json(errorResponse('Inscripción no encontrada'));
-        }
-
-        res.json(successResponse(`Estado de pago actualizado a: ${pagado}`));
-
-    } catch (error) {
-        console.error('❌ Error completo:', error); // 👈 LOG DETALLADO
-        res.status(500).json(errorResponse('Error al actualizar estado de pago'));
-    }
-});
-
-// ====== VERIFICAR SI TODOS LOS PARTICIPANTES HAN PAGADOS ======
-
-router.get('/:torneoId/verificarPagos', verificarToken, async (req, res) => {
-    try {
-        const { torneoId } = req.params;
-        const usuarioId = req.usuario.userId;
-
-        console.log(`💰 Verificando pagos - Torneo ${torneoId}`);
-
-        // Verificar que el torneo existe y que el usuario es el creador
-        const [torneo] = await pool.execute(
-            'SELECT id, tipo_torneo, created_by FROM torneos_sistemas WHERE id = ? AND sistema = "WARMASTER"',
-            [torneoId]
-        );
-
-        if (!torneo.length) {
-            return res.status(404).json(errorResponse('Torneo no encontrado'));
-        }
-
-        // Verificar que el usuario es el organizador
-        if (torneo[0].created_by !== usuarioId) {
-            return res.status(403).json(
-                errorResponse('No tienes permisos para ver esta información')
-            );
-        }
-
-        // Obtener estadísticas de pagos
-        const [jugadores] = await pool.execute(
-            `SELECT 
-                COUNT(*) as total, 
-                SUM(CASE WHEN pagado = 1 THEN 1 ELSE 0 END) as pagados 
-            FROM jugador_torneo_warmaster 
-            WHERE torneo_id = ?`,
-            [torneoId]
-        );
-
-        const total = Number(jugadores[0].total);
-        const pagados = Number(jugadores[0].pagados);
-        const pendientes = total - pagados;
-        const todosPagados = total > 0 && total === pagados;
-
-        console.log(`✅ Total: ${total}, Pagados: ${pagados}, Pendientes: ${pendientes}`);
-
-        return res.json(
-            successResponse('Estadísticas de pago obtenidas', {
-                todosPagados,
-                total,
-                pagados,
-                pendientes
-            })
-        );
-
-    } catch (error) {
-        console.error('❌ Error al verificar pagos:', error);
-        res.status(500).json(errorResponse('Error al verificar pagos'));
-    }
-});
-
-// =====ELIMINAR TORNEO======
-
-router.delete('/:torneoId/eliminarTorneo', verificarToken, async (req, res) => {
-  
-  try {
-    const { torneoId } = req.params;
-    
-    const [torneoExistente] = await pool.execute(
-      'SELECT created_by, nombre_torneo FROM torneos_sistemas WHERE id = ?',
-      [torneoId]
-    );
-    
-    console.log('📋 Torneo encontrado:', torneoExistente);
-    
-    if (torneoExistente.length === 0) {
-      console.log('❌ Torneo no encontrado');
-      return res.status(404).json(
-        errorResponse('Torneo no encontrado')
-      );
-    }
-    
-    console.log('🔍 Verificando creador:', {
-      creador: torneoExistente[0].created_by,
-      usuario: req.userId,
-      sonIguales: torneoExistente[0].created_by === req.userId
-    });
-    
-    if (torneoExistente[0].created_by !== req.userId) {
-      console.log('⛔ Usuario no es el creador');
-      return res.status(403).json(
-        errorResponse('Solo el creador del torneo puede eliminarlo')
-      );
-    }
-    
-    const [participantes] = await pool.execute(
-      'SELECT COUNT(*) as total FROM jugador_torneo_warmaster WHERE torneo_id = ?',
-      [torneoId]
-    );
-    
-    console.log('👥 Participantes:', participantes[0].total);
-    
-    if (participantes[0].total > 0) {
-      console.log('⛔ Torneo tiene participantes');
-      return res.status(400).json(
-        errorResponse('No se puede eliminar un torneo que ya tiene participantes inscritos')
-      );
-    }
-    
-    await pool.execute('DELETE FROM torneos_sistemas WHERE id = ?', [torneoId]);
-    
-    console.log(`✅ Torneo "${torneoExistente[0].nombre_torneo}" eliminado correctamente`);
-    
-    res.json(
-      successResponse(`Torneo "${torneoExistente[0].nombre_torneo}" eliminado exitosamente`)
-    );
-    
-  } catch (error) {
-    console.error('❌ Error al eliminar torneo:', error);
-    const mensaje = manejarErrorDB(error);
-    res.status(500).json(errorResponse(mensaje));
-  }
-});
-
-// =====ELIMINAR JUGADOR TORNEO=====
+// =====ELIMINAR JUGADOR DEL TORNEO=====
+// Pueden hacerlo los organizadores del torneo o el propio jugador (darse de baja).
+// :jugadorId = usuarios.id (es lo que envía el frontend)
 
 router.delete('/:torneoId/jugadores/:jugadorId', verificarToken, async (req, res) => {
   try {
     const { torneoId, jugadorId } = req.params;
-    
+    const userId = req.usuario.userId;
+
     const [torneoExistente] = await pool.execute(
-      'SELECT created_by, nombre_torneo FROM torneos_sistemas WHERE id = ?',
+      `SELECT nombre_torneo, estado FROM torneos_sistemas WHERE id = ? AND sistema = 'WARMASTER'`,
       [torneoId]
     );
-    
+
     if (torneoExistente.length === 0) {
-      return res.status(404).json(
-        errorResponse('Torneo no encontrado')
-      );
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
     }
-    
+
     const [participante] = await pool.execute(
-      `SELECT jtw.id, jtw.jugador_id, u.nombre, u.apellidos 
+      `SELECT jtw.id, jtw.jugador_id, u.nombre, u.apellidos
        FROM jugador_torneo_warmaster jtw
        INNER JOIN usuarios u ON jtw.jugador_id = u.id
        WHERE jtw.torneo_id = ? AND jtw.jugador_id = ?`,
       [torneoId, jugadorId]
     );
-    
+
     if (participante.length === 0) {
-      return res.status(404).json(
-        errorResponse('El jugador no está inscrito en este torneo')
+      return res.status(404).json(errorResponse('El jugador no está inscrito en este torneo'));
+    }
+
+    // Permisos: organizador del torneo o el propio jugador
+    const esPropioJugador = Number(participante[0].jugador_id) === Number(userId);
+    if (!esPropioJugador && !(await esOrganizadorDelTorneo(pool, torneoId, userId))) {
+      return res.status(403).json(errorResponse('No tienes permisos para eliminar esta inscripción'));
+    }
+
+    if (torneoExistente[0].estado !== 'pendiente') {
+      return res.status(400).json(errorResponse('Solo se pueden eliminar jugadores con el torneo pendiente'));
+    }
+
+    const inscripcionId = participante[0].id; // las partidas guardan jugador_torneo_warmaster.id
+    const nombreJugador = `${participante[0].nombre} ${participante[0].apellidos || ''}`.trim();
+
+    const [[{ total }]] = await pool.execute(
+      `SELECT COUNT(*) AS total FROM partidas_warmaster
+       WHERE torneo_id = ? AND (jugador1_id = ? OR jugador2_id = ?)`,
+      [torneoId, inscripcionId, inscripcionId]
+    );
+
+    if (total > 0) {
+      return res.status(400).json(
+        errorResponse(`No se puede eliminar a ${nombreJugador} porque ya tiene ${total} partida(s) registrada(s) en este torneo`)
       );
     }
 
-     // VERIFICACIÓN DE PERMISOS: creador O el propio jugador
-    const esCreador = torneoExistente[0].created_by === req.userId;
-    const esPropiJugador = participante[0].jugador_id === req.userId;
-    
-    if (!esCreador && !esPropiJugador) {
-      return res.status(403).json(
-        errorResponse('No tienes permisos para eliminar esta inscripción')
-      );
-    }
-    
-    const jugadorInscritoId = participante[0].jugador_id
-    const nombreJugador = `${participante[0].nombre} ${participante[0].apellidos || ''}`.trim();
-    
-    const [partidas] = await pool.execute(
-      `SELECT COUNT(*) as total 
-       FROM partidas_warmaster 
-       WHERE torneo_id = ? AND (jugador1_id = ? OR jugador2_id = ?)`,
-      [torneoId, jugadorInscritoId, jugadorInscritoId]
-    );
-    
-    if (partidas[0].total > 0) {
-      return res.status(400).json(
-        errorResponse(`No se puede eliminar a ${nombreJugador} porque ya tiene ${partidas[0].total} partida(s) registrada(s) en este torneo`)
-      );
-    }
-    
-    await pool.execute(
-      'DELETE FROM jugador_torneo_warmaster WHERE torneo_id = ? AND jugador_id = ?',
-      [torneoId, jugadorId]
-    );
-    
-    console.log(`✅ Jugador ${nombreJugador} eliminado del torneo ${torneoExistente[0].nombre_torneo}`);
-    
-    res.json(
-      successResponse(`${nombreJugador} ha sido eliminado del torneo "${torneoExistente[0].nombre_torneo}"`, {
-        torneoId,
-        jugadorId,
-        nombreJugador
-      })
-    );
-    
+    await pool.execute('DELETE FROM clasificacion_jugadores_warmaster WHERE torneo_id = ? AND jugador_id = ?', [torneoId, participante[0].jugador_id]);
+
+    await pool.execute('DELETE FROM jugador_torneo_warmaster WHERE id = ?', [inscripcionId]);
+
+    res.json(successResponse(`${nombreJugador} ha sido eliminado del torneo "${torneoExistente[0].nombre_torneo}"`, {
+      torneoId: Number(torneoId),
+      jugadorId: Number(jugadorId),
+      nombreJugador
+    }));
+
   } catch (error) {
     console.error('❌ Error al eliminar jugador del torneo:', error);
-    const mensaje = manejarErrorDB(error);
-    res.status(500).json(errorResponse(mensaje));
+    res.status(500).json(errorResponse(manejarErrorDB(error)));
   }
 });
 
@@ -2531,7 +2346,8 @@ router.get('/:torneoId/jugadores', async (req, res) => {
                 u.pais,
                 jtw.ejercito,
                 jtw.nombre_ejercito,
-                jtw.lista_ejercito,
+                (jtw.lista_ejercito IS NOT NULL) AS tiene_lista,
+                (jtw.lista_ejercito IS NOT NULL) AS lista_ejercito,
                 jtw.lista_nombre,
                 jtw.lista_tamaño,
                 jtw.pagado,
@@ -2551,43 +2367,12 @@ router.get('/:torneoId/jugadores', async (req, res) => {
     }
 });
 
-// =======VER LISTA PDF DE UN JUGADOR=======
+// =======VER LISTA PDF DE UN JUGADOR (ruta antigua)=======
+// Se mantiene por compatibilidad: redirige a la ruta pública de listas
 
-router.get('/:torneoId/jugadores/:jugadorId/lista-pdf', verificarToken, async (req, res) => {
-    try {
-        const { torneoId, jugadorId } = req.params;
-        
-        const [resultado] = await pool.execute(`
-            SELECT 
-                lista_ejercito,
-                lista_nombre,
-                lista_tamaño
-            FROM jugador_torneo_warmaster
-            WHERE torneo_id = ? AND jugador_id = ?
-        `, [torneoId, jugadorId]);
-        
-        if (resultado.length === 0) {
-            return res.status(404).json(errorResponse('Jugador no encontrado'));
-        }
-        
-        const jugador = resultado[0];
-        
-        if (!jugador.lista_ejercito) {
-            return res.status(404).json(errorResponse('Este jugador no tiene lista cargada'));
-        }
-        
-        // Configurar headers para visualización en navegador
-        res.setHeader('Content-Type', 'application/pdf');
-        res.setHeader('Content-Disposition', `inline; filename="${jugador.lista_nombre || 'lista_ejercito.pdf'}"`);
-        res.setHeader('Content-Length', jugador.lista_tamaño || jugador.lista_ejercito.length);
-        
-        // Enviar el PDF
-        res.send(jugador.lista_ejercito);
-        
-    } catch (error) {
-        console.error('Error al obtener lista PDF:', error);
-        res.status(500).json(errorResponse('Error al obtener la lista'));
-    }
+router.get('/:torneoId/jugadores/:jugadorId/lista-pdf', (req, res) => {
+  const { torneoId, jugadorId } = req.params;
+  res.redirect(307, `${req.baseUrl}/${torneoId}/listasEjercitos-pdf/${jugadorId}?ver=1`);
 });
 
 /// =====CAMBIAR ESTADO DEL TORNEO WARMASTER=====
@@ -2770,7 +2555,10 @@ router.put('/:torneoId/estado', verificarToken, verificarOrganizadorTorneo, asyn
     console.error('\n❌ ===== ERROR GENERAL WARMASTER =====');
     console.error('Error:', error.message);
     console.error('Stack:', error.stack);
-    res.status(500).json(errorResponse(error.message || 'Error al cambiar el estado del torneo'));
+    const status = /no encontrado/i.test(error.message) ? 404
+      : /cancelado|finalizado/i.test(error.message) ? 400
+      : 500;
+    res.status(status).json(errorResponse(error.message || 'Error al cambiar el estado del torneo'));
   }
 });
 
@@ -2914,42 +2702,40 @@ router.get('/:torneoId/partidasTorneoWarmaster', async (req, res) => {
 
 router.get('/:torneoId/partidasTorneoWarmaster/:partidaId', verificarToken, async (req, res) => {
   try {
-    const { partidaId } = req.params;
-    
+    const { torneoId, partidaId } = req.params;
+
+    // pw.jugadorX_id = jugador_torneo_warmaster.id (id de participación)
     const [partidas] = await pool.execute(`
-      SELECT 
+      SELECT
         pw.*,
-        u1.nombre as jugador1_nombre,
-        u1.apellidos as jugador1_apellidos,
-        u1.nombre_alias as jugador1_alias,
-        u2.nombre as jugador2_nombre,
-        u2.apellidos as jugador2_apellidos,
-        u2.nombre_alias as jugador2_alias,
-        jtw1.ejercito as jugador1_ejercito,
-        jtw2.ejercito as jugador2_ejercito,
-        pw.ronda,
+        jt1.jugador_id AS jugador1_usuario_id,
+        jt2.jugador_id AS jugador2_usuario_id,
+        u1.nombre AS jugador1_nombre,
+        u1.apellidos AS jugador1_apellidos,
+        u1.nombre_alias AS jugador1_alias,
+        u2.nombre AS jugador2_nombre,
+        u2.apellidos AS jugador2_apellidos,
+        u2.nombre_alias AS jugador2_alias,
+        jt1.ejercito AS jugador1_ejercito,
+        jt1.nombre_ejercito AS jugador1_nombre_ejercito,
+        jt2.ejercito AS jugador2_ejercito,
+        jt2.nombre_ejercito AS jugador2_nombre_ejercito,
         ts.nombre_torneo
       FROM partidas_warmaster pw
-      JOIN usuarios u1 ON pw.jugador1_id = u1.id
-      JOIN usuarios u2 ON pw.jugador2_id = u2.id
-      JOIN torneos_sistemas ts ON pw.torneo_id = ts.id
-      LEFT JOIN jugador_torneo_warmaster jtw1 ON (pw.torneo_id = jtw1.torneo_id AND pw.jugador1_id = jtw1.jugador_id)
-      LEFT JOIN jugador_torneo_warmaster jtw2 ON (pw.torneo_id = jtw2.torneo_id AND pw.jugador2_id = jtw2.jugador_id)
-      WHERE pw.id = ?
-    `, [partidaId]);
-    
+      INNER JOIN torneos_sistemas ts ON pw.torneo_id = ts.id
+      LEFT JOIN jugador_torneo_warmaster jt1 ON pw.jugador1_id = jt1.id
+      LEFT JOIN jugador_torneo_warmaster jt2 ON pw.jugador2_id = jt2.id
+      LEFT JOIN usuarios u1 ON jt1.jugador_id = u1.id
+      LEFT JOIN usuarios u2 ON jt2.jugador_id = u2.id
+      WHERE pw.id = ? AND pw.torneo_id = ?
+    `, [partidaId, torneoId]);
+
     if (partidas.length === 0) {
-      return res.status(404).json(
-        errorResponse('Partida no encontrada')
-      );
+      return res.status(404).json(errorResponse('Partida no encontrada'));
     }
-    
-    res.json(
-      successResponse('Partida obtenida exitosamente', {
-        partida: partidas[0]
-      })
-    );
-    
+
+    res.json(successResponse('Partida obtenida exitosamente', { partida: partidas[0] }));
+
   } catch (error) {
     console.error('Error al obtener partida:', error);
     res.status(500).json(errorResponse('Error interno del servidor'));
@@ -3010,6 +2796,11 @@ router.put('/:torneoId/partidasTorneoWarmaster/:partidaId', verificarToken, asyn
     const nombrePartida = partida[0].nombre_partida || '';
     const esBatallaCampal = nombrePartida.toLowerCase().includes('batalla campal');
     const esBye = !jugador2_id || partida[0].es_bye;
+
+    // Permisos: solo los jugadores de la partida o un organizador
+    if (!(await puedeRegistrarPartida(pool, torneoId, req.usuario.userId, 'jugador_torneo_warmaster', [jugador1_id, jugador2_id]))) {
+      return res.status(403).json(errorResponse(MENSAJE_SOLO_JUGADORES));
+    }
     
     if (esBye) {
       return res.status(400).json(
@@ -3143,7 +2934,7 @@ router.put('/:torneoId/partidasTorneoWarmaster/:partidaId', verificarToken, asyn
 
 // ====== CONFIRMAR RESULTADO INDIVIDUAL POR ORGANIZADOR ========
 
-router.patch('/:torneoId/partidasTorneoWarmaster/:partidaId/confirmar', verificarToken, async (req, res) => {
+router.patch('/:torneoId/partidasTorneoWarmaster/:partidaId/confirmar', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
   let connection;
   
   try {
@@ -3187,11 +2978,7 @@ router.patch('/:torneoId/partidasTorneoWarmaster/:partidaId/confirmar', verifica
     
     const partidaData = verificacion[0];
     
-    if (partidaData.created_by !== req.userId) {
-      await connection.rollback();
-      connection.release();
-      return res.status(403).json(errorResponse('Solo el organizador puede confirmar resultados'));
-    }
+    // Permisos: verificarOrganizadorTorneo (creador y coorganizadores)
     
     const esBye = !partidaData.participacion_j2_id || partidaData.es_bye;
     
@@ -3477,7 +3264,7 @@ router.get('/:torneoId/obtenerEmparejamientosIndividuales', verificarToken, asyn
 
 // ======= GUARDAR EMPAREJAMIENTOS DE RONDA  INDIVIDUAL (POST) =======
 
-router.post('/:torneoId/guardarEmparejamientosIndividuales', verificarToken, async (req, res) => {
+router.post('/:torneoId/guardarEmparejamientosIndividuales', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
   const connection = await pool.getConnection();
   
   try {
@@ -3599,17 +3386,17 @@ router.post('/:torneoId/guardarEmparejamientosIndividuales', verificarToken, asy
 
 // ======ELIMINAR PARTIDA======
 
-router.delete('/:torneoId/partidasTorneoWarmaster/:partidaId', verificarToken, async (req, res) => {
+router.delete('/:torneoId/partidasTorneoWarmaster/:partidaId', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
   try {
-    const { partidaId } = req.params;
+    const { torneoId, partidaId } = req.params;
     
     // Verificar que la partida existe y permisos
     const [partidaExistente] = await pool.execute(`
       SELECT pw.*, ts.created_by
       FROM partidas_warmaster pw
       JOIN torneos_sistemas ts ON pw.torneo_id = ts.id
-      WHERE pw.id = ?
-    `, [partidaId]);
+      WHERE pw.id = ? AND pw.torneo_id = ?
+    `, [partidaId, torneoId]);
     
     if (partidaExistente.length === 0) {
       return res.status(404).json(
@@ -3619,12 +3406,6 @@ router.delete('/:torneoId/partidasTorneoWarmaster/:partidaId', verificarToken, a
     
     const partida = partidaExistente[0];
     
-    // Solo el creador del torneo puede eliminar partidas
-    if (partida.created_by !== req.userId) {
-      return res.status(403).json(
-        errorResponse('Solo el creador del torneo puede eliminar partidas')
-      );
-    }
     
     // Eliminar la partida
     await pool.execute('DELETE FROM partidas_warmaster WHERE id = ?', [partidaId]);
@@ -3788,11 +3569,13 @@ router.post('/:torneoId/enviar-correo', verificarToken, verificarOrganizadorTorn
           return res.status(400).json(errorResponse('No hay organizadores asignados para este torneo'));
         }
 
-        const organizadorPrincipal = organizadores[0];
+        // Remitente: el organizador que envía el correo (si no, el primero)
+        const organizadorPrincipal =
+          organizadores.find(o => Number(o.usuario_id) === Number(req.usuario.userId)) || organizadores[0];
         const datosOrganizador = {
             nombre: organizadorPrincipal.nombre,
             apellidos: organizadorPrincipal.apellidos,
-            nombre_completo: organizadorPrincipal.nombre_completo,
+            nombre_completo: organizadorPrincipal.nombre_alias || `${organizadorPrincipal.nombre || ''} ${organizadorPrincipal.apellidos || ''}`.trim(),
             email: organizadorPrincipal.email
         };
 
@@ -3860,7 +3643,7 @@ router.post('/:torneoId/enviar-correo', verificarToken, verificarOrganizadorTorn
                 mensaje,
                 enviosExitosos.length,
                 enviosFallidos.length,
-                tipoTorneo
+                tipoTorneo || null
             ]);
         } catch (logError) {
             console.error('⚠️ Error al registrar log (no crítico):', logError);
@@ -3921,54 +3704,45 @@ router.get('/:torneoId/bases-pdf', async (req, res) => {
   }
 });
 
-// =====DESCARGAR PDF DE LISTAS DE EJERCITO=====
+// =====VER / DESCARGAR PDF DE LISTA DE EJÉRCITO (PÚBLICA)=====
+// Cualquiera puede verla una vez el torneo ha empezado (en_curso o finalizado)
+// ?ver=1 → se abre en el navegador; sin parámetro → se descarga
 
-router.get('/:torneoId/listasEjercitos-pdf/:jugadorId', verificarToken, async (req, res) => {
+router.get('/:torneoId/listasEjercitos-pdf/:jugadorId', async (req, res) => {
   try {
     const { torneoId, jugadorId } = req.params;
-    const usuarioActual = req.usuario.userId;
-    
-    // Verificar permisos (solo el jugador o el organizador pueden descargar)
-    const [torneo] = await pool.execute(
-      'SELECT created_by FROM torneos_sistemas WHERE id = ?',
-      [torneoId]
-    );
-    
-    if (torneo.length === 0) {
-      return res.status(404).json(errorResponse('Torneo no encontrado'));
-    }
-    
-    const esOrganizador = torneo[0].created_by === usuarioActual;
-    const esMiLista = parseInt(jugadorId) === usuarioActual;
-    
-    if (!esOrganizador && !esMiLista) {
-      return res.status(403).json(
-        errorResponse('No tienes permiso para descargar esta lista')
-      );
-    }
-    
-    // Obtener la lista del jugador (nota: AND en lugar de coma)
-    const [result] = await pool.execute(
-      'SELECT lista_ejercito, lista_nombre FROM jugador_torneo_warmaster WHERE torneo_id = ? AND jugador_id = ?',
-      [torneoId, jugadorId]
-    );
-    
+
+    const [result] = await pool.execute(`
+      SELECT jtw.lista_ejercito, jtw.lista_nombre, ts.estado
+      FROM jugador_torneo_warmaster jtw
+      INNER JOIN torneos_sistemas ts ON ts.id = jtw.torneo_id
+      WHERE jtw.torneo_id = ? AND jtw.jugador_id = ?
+    `, [torneoId, jugadorId]);
+
     if (result.length === 0) {
       return res.status(404).json(errorResponse('Inscripción no encontrada'));
     }
-    
-    const inscripcion = result[0];
-    
-    // Verificar que tenga PDF
-    if (!inscripcion.lista_ejercito) {
+
+    const { lista_ejercito, lista_nombre, estado } = result[0];
+
+    // Solo públicas con el torneo empezado
+    if (!['en_curso', 'finalizado'].includes(estado)) {
+      return res.status(403).json(
+        errorResponse('Las listas se pueden ver cuando empiece el torneo')
+      );
+    }
+
+    if (!lista_ejercito) {
       return res.status(404).json(errorResponse('Este jugador no ha subido lista de ejército'));
     }
-    
-    // Enviar el PDF (buffer, no el nombre)
+
+    const nombre = (lista_nombre || 'lista_ejercito.pdf').replace(/"/g, '');
+    const modo = req.query.ver ? 'inline' : 'attachment';
+
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${inscripcion.lista_nombre || 'lista_ejercito.pdf'}"`);
-    res.send(inscripcion.lista_ejercito); // ✅ Enviar el buffer del PDF
-    
+    res.setHeader('Content-Disposition', `${modo}; filename="${encodeURIComponent(nombre)}"`);
+    res.send(lista_ejercito);
+
   } catch (error) {
     console.error('❌ Error al descargar PDF:', error);
     res.status(500).json(errorResponse('Error al descargar el PDF'));

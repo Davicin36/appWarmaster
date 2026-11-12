@@ -11,6 +11,7 @@ import torneosWarmasterApi from "@/servicios/apiWarmaster";
 import torneosFowApi from "@/servicios/apiFow";
 import torneosEpicApi from "@/servicios/apiEpic";
 import torneosDraculaApi from "@/servicios/apiDracula";
+import torneosMorheimApi from "@/servicios/apiMorheim";
 
 import Footer from '@/paginas/Footer.jsx';
 import VistaInformacionPublica from "@/componente/vistasVerTorneo/VistaInformacionPublica";
@@ -39,6 +40,7 @@ function VerTorneo({ onOpenLogin }) {
         'FOW':      torneosFowApi,
         'EPIC':     torneosEpicApi,
         'DRACULA':  torneosDraculaApi,
+        'MORDHEIM':  torneosMorheimApi
     };
 
     const formatearFecha = (fecha) => {
@@ -145,7 +147,8 @@ function VerTorneo({ onOpenLogin }) {
         'WARMASTER':'torneosWarmaster',
         'FOW':      'torneosFow',
         'EPIC':     'torneosEpic',
-        'DRACULA':  'torneosDracula'
+        'DRACULA':  'torneosDracula',
+        'MORDHEIM': 'torneosMorheim'
     };
 
     if (loading) return (
@@ -207,6 +210,12 @@ function VerTorneo({ onOpenLogin }) {
                 return { 
                     iconoPuntos: '🧛', 
                     labelPuntos: torneo.puntos_banda || 0,    
+                    camposExtra: null 
+                };
+            case 'MORDHEIM':  
+                return { 
+                    iconoPuntos: '🧛',
+                    labelPuntos: torneo.puntos_ejercito || 0,    
                     camposExtra: null 
                 };
             default:         

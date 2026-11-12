@@ -23,7 +23,8 @@ export function validarSistemaJuego(sistemaJuego) {
     'warmaster',
     'fow',
     'epic',        // ← añadido
-    'bolt_action'
+    'bolt_action',
+    'mordheim'
   ];
   
   const sistema = sistemaJuego.toLowerCase().trim();

@@ -9,12 +9,16 @@ import { useMemo } from 'react';
 export const EPOCAS_SAGA = [
     "Alejandro",
     "Ánibal",
+    "Césares",
     "Vikingos",
     "Invasiones",
     "Cruzadas",
     "Caballeria",
     "Edad de la Magia",
     "Alejandro/Ánibal",
+    "Ánibal/Césares",
+    "Alejandro/Césares",
+    "Alejandro/Ánibal/Césares",
     "Vikingos/Invasiones",
     "Cruzadas/Caballeria",
 ];
@@ -22,12 +26,16 @@ export const EPOCAS_SAGA = [
 export const EPOCAS_SAGA_EN = [
     "Alexander",
     "Hannibal",
+    "Caesars",
     "Vikings",
     "Invasions",
     "Crusades",
     "Age of Chivalry",
     "Age of Magic",
     "Alexander/Hannibal",
+    "Hannibal/Caesars",
+    "Alexander/Caesars",
+    "Alexander/Hannibal/Caesars",
     "Vikings/Invasions",
     "Crusades/Age of Chivalry",
 ];
@@ -145,6 +153,8 @@ export const TROOP_LABELS = {
         carro_flamenco: "Carro Flamenco",
         carro_husita: "Carro Husita",
         carrocio: "Carrocio",
+        legionarios:"Legionarios",
+        seguidores: "Seguidores",
     },
     en: {
         guardias: 'Hearthguard',
@@ -168,6 +178,8 @@ export const TROOP_LABELS = {
         carro_flamenco: "Flamenco War Chariot",
         carro_husita: "Husite War Chariot",
         carrocio: "Carroccio",
+        legionarios: "Legionaries",
+        seguidores: "Followers",
     },
 };
 
@@ -175,6 +187,7 @@ export const WARLORD_TYPE_LABELS = {
     es: {
         consul:     'Cónsul',
         tribuno:    'Tribuno',
+        legado:     'Legado',
         legatum:    'Legatum',
         hubris:     'Hubris',
         divitiae:   'Divitiae',
@@ -184,6 +197,7 @@ export const WARLORD_TYPE_LABELS = {
     en: {
         consul:     'Consul',
         tribuno:    'Tribune',
+        legado:     'Legate',
         legatum:    'Legatum',
         hubris:     'Hubris',
         divitiae:   'Divitiae',
@@ -259,6 +273,18 @@ export const BANDA_LABELS = {
     "CIUDADES GRIEGAS-TESALIOS": { en: "GREEK CITIES-THESSALIANS" },
     "CIUDADES GRIEGAS-TEBANOS":  { en: "GREEK CITIES-THEBANS" },
 
+    // ── Cesares ──────────────────────────────────────────
+    "GERMANOS": { en: "GERMANS" },
+    "REVUELTAS CONTRA ROMA": { en: "REBELS AGAINST ROME" },
+    "LEGIONES DE CESAR - ASIA": { en: "LEGIONS OF CAESAR - ASIA" },
+    "LEGIONES DE CESAR - AFRICA": { en: "LEGIONS OF CAESAR - AFRICA" },
+    "LEGIONES DE CESAR - GALIA": { en: "LEGIONS OF CAESAR - GALLIA" },
+    "ROMANOS IMPERIALES": { en: "IMPERIAL ROMANS" },
+    "PARTOS": { en: "PARTHIANS" },
+    "PALMIRA": { en: "PALMYRA" },
+    "SARMATAS": { en: "SARMATIANS" },
+    "REYES DACIOS": { en: "DACIAN KINGS" },
+
     // ── Cruzadas ──────────────────────────────────────────
     "BIZANTINOS": { en: "BYZANTINES" },
     "CRUZADOS": { en: "CRUSADERS" },
@@ -293,7 +319,7 @@ export const BANDA_LABELS = {
     "SUIZOS": { en: "SWISS" },
     "BRETONES": { en: "BRETONS" },
     "CASTELLANOS": { en: "CASTILIANS" },
-    "GERMANOS": { en: "GERMANS" },
+    // "GERMANOS" ya está definido en Césares (misma traducción)
     "HUSITAS": { en: "HUSSITES" },
     "CONDOTIEROS-FLORENCIA": { en: "CONDOTTIERI-FLORENCE" },
     "CONDOTIEROS-ESTADOS PONTIFICIOS": { en: "CONDOTTIERI-PAPAL STATES" },
@@ -604,6 +630,152 @@ export const BANDAS_POR_EPOCA = {
         { nombre: "CIUDADES GRIEGAS-TESALIOS" },
         { nombre: "CIUDADES GRIEGAS-TEBANOS" },
     ],
+    "Césares": [
+        { nombre: "GERMANOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "arminus", nombre: "ARMINIUS", costeEnPuntos: 1},
+                    { valor: "marbod", nombre: "MARBOD, Rey de los Marcomanni", costeEnPuntos: 1 },
+                ],
+            }],
+        },
+        { nombre: "REVUELTAS CONTRA ROMA", restricciones: { prohibido: ["guardias"]}, permiteSeguidores: true,
+             unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "espartaco", nombre: "ESPARTACO, El indomable", costeEnPuntos: 0 },
+                    { valor: "lukuas", nombre: "LUKUAS, El tirano de Cyrene", costeEnPuntos: 0 },
+                ],
+            }],
+        },
+        { nombre: "LEGIONES DE CESAR - ASIA", permiteLegionarios: true,
+             opcionesBanda: [{
+                id: "tipoWarlord", label: "tipo de Warlord", tipo: "select", obligatorio: true,
+                opciones: [
+                    { valor: "consul",  nombre: "Cónsul" },
+                    { valor: "tribuno", nombre: "Tribuno" },
+                    { valor: "legado",  nombre: "Legado" }
+                ],
+                valorPorDefecto: "consul",
+            }],
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "gaius", nombre: "GAIO MARIUS, PRIMER EMPERADOR",
+                      opcionesRequeridas: { tipoWarlord: "consul " }, costeEnPuntos: 0},
+                ],
+            }],
+         },
+           { nombre: "LEGIONES DE CESAR - AFRICA", permiteLegionarios: true, permiteElefantes: true, restricciones: { prohibido: ["guardias"]},
+             opcionesBanda: [{
+                id: "tipoWarlord", label: "tipo de Warlord", tipo: "select", obligatorio: true,
+                opciones: [
+                    { valor: "consul",  nombre: "Cónsul" },
+                    { valor: "tribuno", nombre: "Tribuno" },
+                    { valor: "legado",  nombre: "Legado" }
+                ],
+                valorPorDefecto: "consul",
+            }],
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "gaius", nombre: "GAIO MARIUS, PRIMER EMPERADOR",
+                      opcionesRequeridas: { tipoWarlord: "consul " }, costeEnPuntos: 0 },
+                    { valor: "julio", nombre: "CAYO JULIO CÉSAR, Emperador divino y conquistador de la Galia",
+                      opcionesRequeridas: { tipoWarlord: "tribuno" }, costeEnPuntos: 1 },
+                ],
+            }],
+         },
+           { nombre: "LEGIONES DE CESAR - GALIA", permiteLegionarios: true,
+             opcionesBanda: [{
+                id: "tipoWarlord", label: "tipo de Warlord", tipo: "select", obligatorio: true,
+                opciones: [
+                    { valor: "consul",  nombre: "Cónsul" },
+                    { valor: "tribuno", nombre: "Tribuno" },
+                    { valor: "legado",  nombre: "Legado" }
+                ],
+                valorPorDefecto: "consul",
+            }],
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "gaius", nombre: "GAIO MARIUS, PRIMER EMPERADOR",
+                      opcionesRequeridas: { tipoWarlord: "consul ", otroSelect: "tribuno" }, costeEnPuntos: 1 },
+                    { valor: "marcus", nombre: "MARCUS CLAUDIUS MARCELLUS, la Espada de Roma",
+                      opcionesRequeridas: { tipoWarlord: "consul" }, costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "ROMANOS IMPERIALES", permiteLegionarios: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "julius", nombre: "CAYO JULIO CESAR, GERMANICUS, Imperio del Aguila Bicefala", costeEnPuntos: 1},
+                    { valor: "marco", nombre: "MARCO AURELIO ANTONIO, Último defensor de la Paz Romanna", costeEnPuntos: 1 },
+                ],
+            }],
+        },
+        { nombre: "PARTOS", 
+             unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "quintus", nombre: "QUINTUS LABIENUS, Emperador Parto", costeEnPuntos: 0 , permiteLegionarios: true},
+                    { valor: "surena", nombre: "SURENA, Vencedor de Carrhae", costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "PALMIRA", permiteLegionarios: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "zenobia", nombre: "ZENOBIA BAT-ZABBAI, Reina de Palmira", costeEnPuntos: 1,
+                        unidadesEspecialesDesbloqueadas: [{
+                          valor:"zabdai_zabdas",
+                          nombre: "Zabdai y Zabdas, Generales de Palmira",
+                          label: " Zabdai y Zabdas, Generales de Palmira",
+                          puntos: 0, step: 0,
+                      }],
+                    },
+                    { valor: "septimius", nombre: "ODAENATHUS, Emperador y Rey de Reyes", costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "SARMATAS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "amage", nombre: "AMAGE, la Reina Amazona", costeEnPuntos: 1},
+                    { valor: "guerreros", nombre: "Caballeros de Britania", costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "REYES DACIOS", 
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "decebalus", nombre: "DECEBALUS, Último Rey de los Dacios", costeEnPuntos: 1},
+                    { valor: "burebista", nombre: "BUREBISTA, Unificador de las tribus Dacias", costeEnPuntos: 1 },
+                ],
+            }],
+        },
+         { nombre: "EJERCITO AVERNII", 
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "vercingetorix", nombre: "VERCINGETORIX, La sombra inconquistable de la Galia", costeEnPuntos: 1},
+                ],
+            }],
+        },
+         { nombre: "REBELION DE BOUDICCA", permiteCarros: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "boudica", nombre: "BOUDICA, reina de los Icenos y Azote de los Romanos", costeEnPuntos: 1},
+                ],
+            }],
+        },
+    ],
     "Cruzadas": [
         { nombre: "BIZANTINOS" },
         { nombre: "CRUZADOS" },
@@ -620,9 +792,7 @@ export const BANDAS_POR_EPOCA = {
         { nombre: "CUMANOS" },
         { nombre: "INCURSORES PAGANOS", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
         { nombre: "ARMENIOS DE CILICIA" },
-        { nombre: "HÚNGAROS DE ÁRPÁD" },
-        { nombre: "CRUZADOS DE MONTFORT", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
-        { nombre: "CÁTAROS", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
+        { nombre: "HÚNGAROS DE ÁRPÁD" }
     ],
     "Caballeria": [
         { nombre: "INGLESES" },
@@ -1056,7 +1226,7 @@ export const obtenerBandasDisponibles = (epocaTorneo) => {
         const bandasCombinadas = [];
         epocas.forEach(epoca => bandasCombinadas.push(...(BANDAS_POR_EPOCA[epoca] || [])));
         return bandasCombinadas.filter((banda, index, self) =>
-            index === self.findIndex(b => b.nombre === banda.nombre)
+            index === self.indexOf(banda)
         );
     }
     const bandas = BANDAS_POR_EPOCA[epocaTorneo] || [];
@@ -1064,7 +1234,41 @@ export const obtenerBandasDisponibles = (epocaTorneo) => {
     return bandas;
 };
 
-export const obtenerConfiguracionBanda = (nombreBanda) => {
+// ── Bandas con el mismo nombre en épocas distintas (p.ej. GERMANOS) ─────────
+// Cada banda se identifica por "época|nombre". En la BD se sigue guardando
+// la época y el nombre por separado, igual que antes.
+export const SEPARADOR_CLAVE_BANDA = '|';
+
+export const claveBanda = (epoca, nombreBanda) =>
+    nombreBanda ? `${epoca || ''}${SEPARADOR_CLAVE_BANDA}${nombreBanda}` : '';
+
+export const separarClaveBanda = (clave) => {
+    if (!clave) return { epoca: '', nombre: '' };
+    const i = clave.indexOf(SEPARADOR_CLAVE_BANDA);
+    if (i === -1) return { epoca: '', nombre: clave };
+    return { epoca: clave.slice(0, i), nombre: clave.slice(i + 1) };
+};
+
+// Épocas individuales de un valor que puede venir como "A/B", "A|B" o "A,B"
+const separarEpocas = (epoca) =>
+       !epoca ? [] : String(epoca).split(/[/|,]/).map(e => e.trim()).filter(Boolean);
+
+// Busca la banda dentro de la época indicada; si no hay época (o no está ahí),
+// devuelve la primera coincidencia por nombre como antes.
+const buscarBanda = (nombreBanda, epoca) => {
+    if (!nombreBanda) return null;
+    for (const e of separarEpocas(epoca)) {
+        const banda = (BANDAS_POR_EPOCA[e] || []).find(b => b.nombre === nombreBanda);
+        if (banda) return { banda, epoca: e };
+    }
+    for (const e in BANDAS_POR_EPOCA) {
+        const banda = BANDAS_POR_EPOCA[e].find(b => b.nombre === nombreBanda);
+        if (banda) return { banda, epoca: e };
+    }
+    return null;
+};
+
+export const obtenerConfiguracionBanda = (nombreBanda, epocaBanda = null) => {
     if (!nombreBanda) {
         return {
             nombre: '', epoca: '',
@@ -1074,6 +1278,9 @@ export const obtenerConfiguracionBanda = (nombreBanda) => {
             permiteCuraids: false, 
             permitePerros: false, 
             permiteBerserkers: false,
+            permiteLegionarios:false,
+            permiteSeguidores: false,
+            permiteLideres: false,
             unidadesEspeciales: [], 
             tiposTropaPermitidos: null,
             opcionesBanda: [], 
@@ -1081,25 +1288,28 @@ export const obtenerConfiguracionBanda = (nombreBanda) => {
             restricciones: null,
         };
     }
-    for (const epoca in BANDAS_POR_EPOCA) {
-        const banda = BANDAS_POR_EPOCA[epoca].find(b => b.nombre === nombreBanda);
-        if (banda) {
-            return {
-                nombre: banda.nombre,
-                epoca,
-                permiteElefantes: banda.permiteElefantes || false,
-                permiteCarros: banda.permiteCarros || false,
-                permiteTambor: banda.permiteTambor || false,
-                permiteCuraids: banda.permiteCuraids || false,
-                permitePerros: banda.permitePerros || false,
-                permiteBerserkers: banda.permiteBerserkers || false,
-                unidadesEspeciales: banda.unidadesEspeciales || [],
-                tiposTropaPermitidos: banda.tiposTropaPermitidos || null,
-                opcionesBanda: banda.opcionesBanda || [],
-                tiposTropaPersonalizados: banda.tiposTropaPersonalizados || null,
-                restricciones: banda.restricciones || null,
-            };
-        }
+    const encontrada = buscarBanda(nombreBanda, epocaBanda);
+    if (encontrada) {
+        const { banda, epoca } = encontrada;
+        return {
+            nombre: banda.nombre,
+            epoca,
+            clave: claveBanda(epoca, banda.nombre),
+            permiteElefantes: banda.permiteElefantes || false,
+            permiteCarros: banda.permiteCarros || false,
+            permiteTambor: banda.permiteTambor || false,
+            permiteCuraids: banda.permiteCuraids || false,
+            permitePerros: banda.permitePerros || false,
+            permiteBerserkers: banda.permiteBerserkers || false,
+            permiteLegionarios: banda.permiteLegionarios || false,
+            permiteSeguidores: banda.permiteSeguidores || false,
+            permiteLideres: banda.permiteLideres || false,
+            unidadesEspeciales: banda.unidadesEspeciales || [],
+            tiposTropaPermitidos: banda.tiposTropaPermitidos || null,
+            opcionesBanda: banda.opcionesBanda || [],
+            tiposTropaPersonalizados: banda.tiposTropaPersonalizados || null,
+            restricciones: banda.restricciones || null,
+        };
     }
     console.warn(`⚠️ No se encontró configuración para la banda: "${nombreBanda}"`);
     return {
@@ -1110,6 +1320,9 @@ export const obtenerConfiguracionBanda = (nombreBanda) => {
         permiteCuraids: false, 
         permitePerros: false, 
         permiteBerserkers: false,
+        permiteLegionarios: false,
+        permiteSeguidores: false,
+        permiteLideres: false,
         unidadesEspeciales: [], 
         tiposTropaPermitidos: null,
         opcionesBanda: [], 
@@ -1131,12 +1344,27 @@ export const procesarEpocasYBandas = (epocasDisponibles) => {
 
     epocasLimpias.forEach(epoca => {
         obtenerBandasDisponibles(epoca).forEach(banda => {
-            const config = obtenerConfiguracionBanda(banda.nombre);
-            mapaBandaAEpoca[banda.nombre] = epoca;
-            mapaBandaAConfig[banda.nombre] = config;
+            // "epoca" es la opción del torneo (puede ser combinada, p.ej. "Alejandro/Ánibal/Césares");
+            // config.epoca es la época real de la banda. La clave usa la opción del torneo,
+            // que es lo que el jugador elige y lo que se guarda en la BD.
+            const config = {
+                ...obtenerConfiguracionBanda(banda.nombre, epoca),
+                epocaTorneo: epoca,
+                clave: claveBanda(epoca, banda.nombre),
+            };
+            // Clave única "época|nombre" (sirve aunque dos épocas tengan una banda con el mismo nombre)
+            mapaBandaAEpoca[config.clave] = epoca;
+            mapaBandaAConfig[config.clave] = config;
+            // Compatibilidad: por nombre se queda la primera época en la que aparece
+            if (!(banda.nombre in mapaBandaAEpoca)) mapaBandaAEpoca[banda.nombre] = epoca;
+            if (!(banda.nombre in mapaBandaAConfig)) mapaBandaAConfig[banda.nombre] = config;
             todasLasBandas.push(config);
         });
     });
+    // Nombres que se repiten entre épocas (para mostrar la época junto al nombre en los selects)
+    const conteo = {};
+    todasLasBandas.forEach(b => { conteo[b.nombre] = (conteo[b.nombre] || 0) + 1; });
+    todasLasBandas = todasLasBandas.map(b => ({ ...b, nombreRepetido: conteo[b.nombre] > 1 }));
     return { epocasArray: epocasLimpias, todasLasBandas, mapaBandaAEpoca, mapaBandaAConfig };
 };
 
@@ -1162,19 +1390,8 @@ export const validarJugadoresEquipo = (jugadores) =>
 
 export const obtenerUnidadesLegendarias = (epoca, nombreBanda) => {
     if (!epoca || !nombreBanda) return null;
-    if (epoca.includes('/')) {
-        for (const epocaIndividual of epoca.split('/').map(e => e.trim())) {
-            const bandas = BANDAS_POR_EPOCA[epocaIndividual];
-            if (!bandas) continue;
-            const banda = bandas.find(b => b.nombre === nombreBanda);
-            if (banda?.unidadesLegendarias) return banda.unidadesLegendarias;
-        }
-        return null;
-    }
-    const bandas = BANDAS_POR_EPOCA[epoca];
-    if (!bandas) return null; 
-    const banda = bandas.find(b => b.nombre === nombreBanda);
-    return banda.unidadesLegendarias || null;
+    const encontrada = buscarBanda(nombreBanda, epoca);
+    return encontrada?.banda?.unidadesLegendarias || null;
 };
 
 export const obtenerOpcionesWarlordLegendario = (epoca, nombreBanda) => {
@@ -1201,6 +1418,8 @@ export const obtenerOpcionesWarlordLegendario = (epoca, nombreBanda) => {
             tieneRestricciones: !!opcion.restriccionesAdicionales,
             unidadesEspecialesDesbloqueadas: opcion.unidadesEspecialesDesbloqueadas || [],
             restricciones: opcion.restricciones || null,
+            permiteLegionarios: !!opcion.permiteLegionarios,
+            permiteSeguidores: !!opcion.permiteSeguidores,
             opcionesRequeridas: opcion.opcionesRequeridas 
             ? Object.fromEntries(Object.entries(opcion.opcionesRequeridas).map(([k, v]) => [k, v.trim()]))
             : null,
@@ -1221,24 +1440,15 @@ export const validarWarlordLegendario = (epoca, nombreBanda, warlordSeleccionado
         bandaDesbloqueada: opcionValida.bandaDesbloqueada,
         restriccionesAdicionales: opcionValida.restriccionesAdicionales,
         unidadesEspecialesDesbloqueadas: opcionValida.unidadesEspecialesDesbloqueadas || [],
+        permiteLegionarios: !!opcionValida.permiteLegionarios,
+        permiteSeguidores: !!opcionValida.permiteSeguidores,
     };
 };
 
 export const obtenerRestriccionesBanda = (epoca, nombreBanda) => {
-    if (!epoca) return null;
-    if (epoca.includes('/')) {
-        for (const epocaIndividual of epoca.split('/').map(e => e.trim())) {
-            const bandas = BANDAS_POR_EPOCA[epocaIndividual];
-            if (!bandas) continue;
-            const banda = bandas.find(b => b.nombre === nombreBanda);
-            if (banda) return banda?.restricciones || null;
-        }
-        return null;
-    }
-    const bandas = BANDAS_POR_EPOCA[epoca];
-    if (!bandas) return null;
-    const banda = bandas.find(b => b.nombre === nombreBanda);
-    return banda?.restricciones || null;
+    if (!epoca || !nombreBanda) return null;
+    const encontrada = buscarBanda(nombreBanda, epoca);
+    return encontrada?.banda?.restricciones || null;
 };
 
 export const obtenerRestriccionesCombinadas = (epoca, nombreBanda, warlordSeleccionado) => {
@@ -1325,6 +1535,8 @@ export const obtenerInfoCompletaWarlord = (epoca, nombreBanda, warlordSelecciona
         tieneBandaDesbloqueada:!!validacion.bandaDesbloqueada,
         restricciones: obtenerRestriccionesCombinadas(epoca, nombreBanda, warlordSeleccionado),
         unidadesDesbloqueadas: validacion.unidadesEspecialesDesbloqueadas || [],
+        permiteLegionarios: !!validacion.permiteLegionarios,
+        permiteSeguidores: !!validacion.permiteSeguidores,
     };
 };
 

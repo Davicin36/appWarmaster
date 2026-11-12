@@ -77,7 +77,7 @@ function SeleccionJuego() {
             descripcion: t('seleccion_juego.desc_morheim'),
             imagen: logoMorheim,
             ruta: '/crearTorneo/morheim',
-            activo: false
+            activo: true
         }
     ];
 

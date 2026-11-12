@@ -8,17 +8,18 @@ import InscripcionWarmasterIndividual from '@/componentesWarmaster/inscripcionWa
 //FOW
 import InscripcionFowIndividual from '@/componentesFow/InscripcionFowIndividual';
 
-/*
-//BOLT ACTION
-import inscripcionBoltIndividual from '../componentesBolt/inscripciones/inscripcionBoltIndividual';
-*/
+//MORHEIM
+import InscripcionMorheimIndividual from '@/componentesMorheim/InscripcionMorheimIndividual';
 
 //EPIC ARMAGEDON
 import InscripcionEpicIndividual from '@/componentesEpic/InscripcionEpicIndividual';
 
-//DRACUL´S AMERICA
+//DRACULA´S AMERICA
 import InscripcionDraculaIndividual from '@/componentesDracula/InscripcionDraculaIndividual';
-
+/*
+//BOLT ACTION
+import inscripcionBoltIndividual from '../componentesBolt/inscripciones/inscripcionBoltIndividual';
+*/
 
 export const REGISTRO_INSCRIPCIONES ={
     "SAGA": {
@@ -39,6 +40,10 @@ export const REGISTRO_INSCRIPCIONES ={
     },
      "DRACULA": {
         "Individual": InscripcionDraculaIndividual,
+        "Por equipos": null
+    },
+     "MORDHEIM": {
+        "Individual": InscripcionMorheimIndividual,
         "Por equipos": null
     },
     /*

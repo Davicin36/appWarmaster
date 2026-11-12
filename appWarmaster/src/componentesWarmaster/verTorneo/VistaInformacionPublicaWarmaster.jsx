@@ -2,14 +2,18 @@ import React, { useState } from 'react';
 
 import torneosWarmasterApi from '@/servicios/apiWarmaster';
 
-function VistaInformacionWarmaster({ inscritos, tipoTorneo, estadoTorneo, torneoId }) {
+function VistaInformacionWarmaster({ inscritos = [], estadoTorneo, torneoId }) {
     const [loadingPdf, setLoadingPdf] = useState(null);
     const [error, setError] = useState('');
 
+    // Las listas son públicas una vez empezado el torneo
     const mostrarPDF = estadoTorneo === 'en_curso' || estadoTorneo === 'finalizado';
 
+    // El backend manda tiene_lista (ya no manda el PDF)
+    const tieneLista = (j) => Number(j.tiene_lista ?? j.lista_ejercito) === 1 || j.tiene_lista === true || !!j.lista_nombre;
+
     const handleVerLista = async (jugador) => {
-        if (!jugador.lista_nombre) {
+        if (!tieneLista(jugador)) {
             alert('⚠️ Este jugador no ha subido su lista de ejército');
             return;
         }
@@ -28,7 +32,7 @@ function VistaInformacionWarmaster({ inscritos, tipoTorneo, estadoTorneo, torneo
     };
 
     const handleDescargarLista = async (jugador) => {
-        if (!jugador.lista_nombre) {
+        if (!tieneLista(jugador)) {
             alert('⚠️ Este jugador no ha subido su lista de ejército');
             return;
         }
@@ -46,8 +50,8 @@ function VistaInformacionWarmaster({ inscritos, tipoTorneo, estadoTorneo, torneo
         }
     };
 
-    if (tipoTorneo === 'Individual') {
-        return (
+    // Warmaster solo tiene torneos individuales
+    return (
             <div className="vista-inscritos">
                 {error && (
                     <div className="error-message">
@@ -70,7 +74,7 @@ function VistaInformacionWarmaster({ inscritos, tipoTorneo, estadoTorneo, torneo
                                             👤 {inscrito.jugador_nombre || 'Sin nombre'} {inscrito.jugador_apellidos || ''}
                                         </h3>
                                         {inscrito.club && <p className="club">🏛️ {inscrito.club}</p>}
-                                        {inscrito.ciudad && <p className="ubicacion">📍 {inscrito.ciudad}</p>}
+                                        {(inscrito.localidad || inscrito.ciudad) && <p className="ubicacion">📍 {inscrito.localidad || inscrito.ciudad}</p>}
                                     </div>
 
                                     <div className="banda-info">
@@ -81,10 +85,10 @@ function VistaInformacionWarmaster({ inscritos, tipoTorneo, estadoTorneo, torneo
                                     {/* BOTONES PARA VER/DESCARGAR PDF */}
                                     {mostrarPDF && (
                                         <div className="lista-documento">
-                                            {inscrito.lista_nombre ? (
+                                            {tieneLista(inscrito) ? (
                                                 <>
                                                     <p className="pdf-disponible">
-                                                        📄 <strong>{inscrito.lista_nombre}</strong>
+                                                        📄 <strong>{inscrito.lista_nombre || 'Lista de ejército'}</strong>
                                                     </p>
                                                     <div className="botones-pdf">
                                                         <button
@@ -118,8 +122,7 @@ function VistaInformacionWarmaster({ inscritos, tipoTorneo, estadoTorneo, torneo
                     </div>
                 )}
             </div>
-        );
-    }
+    );
 }
 
 export default VistaInformacionWarmaster;

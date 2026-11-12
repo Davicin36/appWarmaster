@@ -282,7 +282,7 @@ function CrearTorneoDracula() {
 
     return (
         <div className="crear-torneo-container">
-            <h1>⚔️ Crear Torneo EPIC ARMAGEDDON</h1>
+            <h1>⚔️ Crear Torneo DRACULA´S AMERICA</h1>
             
             {error && (
                 <div className="error-message">

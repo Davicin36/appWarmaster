@@ -16,7 +16,6 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
     const [torneo, setTorneo] = useState(null);
     const [jugadores, setJugadores] = useState([]);
     const [emparejamientos, setEmparejamientos] = useState([]);
-    const [partidasGuardadas, setPartidasGuardadas] = useState([]);
     const [todasLasPartidas, setTodasLasPartidas] = useState([]);
     const [rondasExpandidas, setRondasExpandidas] = useState({});
 
@@ -35,6 +34,30 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
     const [emparejamientoEditando, setEmparejamientoEditando] = useState(null);
     const [modalEdicionAbierto, setModalEdicionAbierto] = useState(false);
 
+    // ── Datos de cada jugador en la previsualización / edición de emparejamientos ──
+    // Se buscan en la lista de inscritos (por usuario o por inscripción) y se completan con lo que traiga el emparejamiento
+    const infoJugador = (obj, id) => {
+        const clave = Number(id ?? obj?.jugador_id ?? obj?.id);
+        const inscrito = jugadores.find(j => Number(j.jugador_id) === clave) ||
+                         jugadores.find(j => Number(j.id) === clave) || null;
+        if (!inscrito && !obj) return null;
+        return { ...(obj || {}), ...(inscrito || {}) };
+    };
+    const nombreJugador = (j) => {
+        if (!j) return '';
+        const n = [j.jugador_nombre || j.nombre, j.jugador_apellidos || j.apellidos].filter(Boolean).join(' ');
+        return j.nombre_alias ? `${n} "${j.nombre_alias}"` : n;
+    };
+    const valido = (v) => v && v !== '-';
+    const FichaPreview = ({ jugador }) => (
+        <div className="jugador">
+            <div className="nombre">{nombreJugador(jugador)}</div>
+            {valido(jugador?.ejercito) && <div className="faccion">⚔️ {jugador.ejercito}</div>}
+            {valido(jugador?.bando) && <div className="faccion">🚩 {jugador.bando}</div>}
+            {valido(jugador?.club) && <div className="faccion">🏛️ {jugador.club}</div>}
+        </div>
+    );
+
     useEffect(() => {
         const token = localStorage.getItem('token');
         if (token) {
@@ -52,7 +75,10 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
 
     useEffect(() => {
         if (torneo?.created_by && usuarioActual?.id) {
-            setEsOrganizador(torneo.created_by === usuarioActual.id);
+            setEsOrganizador(
+                Number(torneo.created_by) === Number(usuarioActual.id) ||
+                Number(torneo.es_coorganizador) === 1
+            );
         }
     }, [torneo, usuarioActual]);
 
@@ -75,11 +101,8 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
             const dataJugadores = responseJugadores.data || responseJugadores || [];
             setJugadores(Array.isArray(dataJugadores) ? dataJugadores : []);
 
+            // Una sola carga pública con todas las rondas (la ronda actual se saca de aquí)
             await cargarTodasLasPartidas(dataTorneo.id);
-
-            if (dataTorneo.ronda_actual) {
-                await cargarPartidasRonda(dataTorneo.id, dataTorneo.ronda_actual);
-            }
         } catch (err) {
             console.error('Error al cargar datos:', err);
             setError('No se pudieron cargar los datos del torneo');
@@ -90,33 +113,31 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
 
     const cargarTodasLasPartidas = async (tId = torneoId) => {
         try {
+            setCargandoPartidas(true);
             const response = await torneosEpicApi.obtenerPartidasTorneo(tId);
             const partidas = response?.data || response || [];
             setTodasLasPartidas(Array.isArray(partidas) ? partidas : []);
         } catch (err) {
             console.error('Error al cargar todas las partidas:', err);
             setTodasLasPartidas([]);
-        }
-    };
-
-    const cargarPartidasRonda = async (tId, ronda) => {
-        const idFinal = tId ?? torneoId;
-        const rondaFinal = ronda ?? torneo?.ronda_actual;
-
-        if (!idFinal || !rondaFinal) return;
-
-        try {
-            setCargandoPartidas(true);
-            const response = await torneosEpicApi.obtenerEmparejamientosIndividuales(idFinal, rondaFinal);
-            const partidas = response?.data || response || [];
-            setPartidasGuardadas(Array.isArray(partidas) ? partidas : []);
-        } catch (err) {
-            console.error('Error al cargar partidas:', err);
-            setPartidasGuardadas([]);
         } finally {
             setCargandoPartidas(false);
         }
     };
+
+    // Se mantiene el nombre para no tocar el resto del componente:
+    // la ronda actual ya se obtiene de todasLasPartidas (ruta pública)
+    const cargarPartidasRonda = async (tId) => {
+        await cargarTodasLasPartidas(tId ?? torneoId);
+    };
+
+    // Ronda actual: la del torneo o, si es mayor, la última que tenga partidas
+    // (así un torneo finalizado siempre muestra su última ronda, también sin sesión)
+    const ultimaRondaConPartidas = todasLasPartidas.reduce((max, p) => Math.max(max, Number(p.ronda) || 0), 0);
+    const rondaActual = Math.max(Number(torneo?.ronda_actual) || 0, ultimaRondaConPartidas);
+
+    // Partidas de la ronda actual (derivadas de todas las partidas)
+    const partidasGuardadas = todasLasPartidas.filter(p => Number(p.ronda) === rondaActual);
 
     const partidasPorRonda = () => {
         const grupos = {};
@@ -379,15 +400,40 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
             partida.resultado_pe !== 'pendiente';
     };
 
+
+    // ¿El usuario conectado juega esta partida?
+    // (jugadorN_usuario_id = id de usuario; jugadorN_id = id de inscripción)
+    const esJugadorDeLaPartida = (partida) => {
+        if (!usuarioActual?.id || !partida) return false;
+        const yo = Number(usuarioActual.id);
+        const inscritos = [
+            ...(jugadores || [])
+        ];
+        return [1, 2, 3, 4].some(n => {
+            const usuario = partida[`jugador${n}_usuario_id`];
+            if (usuario !== null && usuario !== undefined) return Number(usuario) === yo;
+            const inscripcion = partida[`jugador${n}_id`];
+            if (inscripcion === null || inscripcion === undefined) return false;
+            const inscrito = inscritos.find(j => Number(j.id) === Number(inscripcion));
+            return !!inscrito && Number(inscrito.jugador_id) === yo;
+        });
+    };
+
     const puedeEditarEstaPartida = (partida) => {
         if (partida.resultado_confirmado) return false;
         if (esBye(partida)) return false;
+        // Solo los jugadores de la partida (o un organizador)
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) return false;
         return puedeEditarPartidas();
     };
 
     const abrirModalPartida = (partida) => {
         if (!puedeEditarPartidas()) {
             alert('⚠️ El torneo debe estar "En Curso" para poder introducir resultados.\n\nCambia el estado del torneo primero.');
+            return;
+        }
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) {
+            alert('⚠️ Solo los jugadores de esta partida pueden introducir el resultado.');
             return;
         }
         setPartidaSeleccionada(partida);
@@ -462,6 +508,7 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
                 <div className={`mesa-numero ${estaConfirmado ? 'confirmado' : (tieneDatos(partida) ? 'por-confirmar' : 'pendiente')} ${esOrganizador && esRondaActual ? 'con-margen' : ''}`}>
                     Mesa {partida.mesa || index + 1}
                     {esBye(partida) ? ' ⭐ BYE' : ''}
+                    {esJugadorDeLaPartida(partida) && <span style={{ marginLeft: '0.5rem' }}>⭐ Tu partida</span>}
                 </div>
 
                 <div className="enfrentamiento">
@@ -536,7 +583,7 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
 
     const grupos = partidasPorRonda();
     const rondasAnteriores = Object.keys(grupos)
-        .filter(r => parseInt(r) < torneo.ronda_actual)
+        .filter(r => parseInt(r) < rondaActual)
         .sort((a, b) => b - a);
     const minParticipantes = jugadores.length;
 
@@ -546,7 +593,7 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
                 <div>
                     <div>
                         <h2>🎲 Emparejamientos</h2>
-                        <p>Ronda {torneo.ronda_actual} de {torneo.rondas_max}</p>
+                        <p>Ronda {rondaActual || torneo.ronda_actual} de {torneo.rondas_max}</p>
                         {torneo.estado === 'pendiente' && (
                             <p>⏳ Los emparejamientos se generarán cuando el torneo esté en curso</p>
                         )}
@@ -684,10 +731,9 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
                                     renderPartidas(partidasGuardadas, true)
                                 ) : (
                                     emparejamientos.map((emp, index) => {
-                                        const jugador1Nombre = emp.jugador1?.nombre || emp.jugador1?.jugador_nombre;
-                                        const jugador2Nombre = emp.jugador2
-                                            ? (emp.jugador2?.nombre || emp.jugador2?.jugador_nombre)
-                                            : null;
+                                        const j1 = infoJugador(emp.jugador1, emp.jugador1_id);
+                                        const esByePreview = Number(emp.es_bye) === 1 || (!emp.jugador2 && !emp.jugador2_id);
+                                        const j2 = esByePreview ? null : infoJugador(emp.jugador2, emp.jugador2_id);
 
                                         return (
                                             <div key={index} className="emparejamiento-card">
@@ -716,21 +762,13 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
                                                     {emp.es_bye === 1 && ' ⭐ BYE'}
                                                 </div>
                                                 <div className="enfrentamiento">
-                                                    <div className="jugador">
-                                                        <div className="nombre">{jugador1Nombre}</div>
-                                                        {emp.jugador1?.ejercito && (
-                                                            <div className="faccion">⚔️ {emp.jugador1.ejercito}</div>
-                                                        )}
-                                                    </div>
+                                                    <FichaPreview jugador={j1} />
                                                     <div className="vs">VS</div>
-                                                    <div className="jugador">
-                                                        <div className="nombre">
-                                                            {emp.es_bye === 1 ? '⭐ BYE' : jugador2Nombre}
-                                                        </div>
-                                                        {emp.jugador2?.ejercito && (
-                                                            <div className="faccion">⚔️ {emp.jugador2.ejercito}</div>
-                                                        )}
-                                                    </div>
+                                                    {esByePreview ? (
+                                                        <div className="jugador bye"><div>⭐ BYE</div><div>Victoria automática</div></div>
+                                                    ) : (
+                                                        <FichaPreview jugador={j2} />
+                                                    )}
                                                 </div>
                                             </div>
                                         );
@@ -803,6 +841,7 @@ function VistaEmparejamientosEpic({ torneoId: propTorneoId, esVistaPublica = fal
                     jugadores={jugadores}
                     equipos={[]}
                     esTorneoEquipos={false}
+                    campoIdJugador="jugador_id"
                     onClose={() => {
                         setModalEdicionAbierto(false);
                         setEmparejamientoEditando(null);

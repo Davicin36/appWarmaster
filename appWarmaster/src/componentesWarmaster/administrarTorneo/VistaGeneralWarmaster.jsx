@@ -92,9 +92,7 @@ function VistaGeneralWarmaster({ torneoId: propTorneoId, onUpdate }) {
             });
             
             // ⬅️ ESTABLECER IMAGEN ACTUAL
-            if (torneo.imagen_url) {
-                setImagenActual(torneo.imagen_url);
-            }
+            setImagenActual(torneo.imagen_url || null);
         }
     }, [torneo]);
 
@@ -359,37 +357,36 @@ function VistaGeneralWarmaster({ torneoId: propTorneoId, onUpdate }) {
                     return;
                 }
 
-                const inscripcionesIncompletas = jugadoresList.filter(jugador => {
-                    const listaEjercito = !jugador.lista_ejercito;
-                    return  listaEjercito;
-                });
+                // Para iniciar solo hace falta la lista (el pago se comprueba después)
+                const tieneLista = (j) => Number(j.tiene_lista ?? j.lista_ejercito) === 1 || j.tiene_lista === true;
+
+                const inscripcionesIncompletas = jugadoresList.filter(jugador => !tieneLista(jugador));
 
                 if (inscripcionesIncompletas.length > 0) {
                     const nombresIncompletos = inscripcionesIncompletas
                         .map(j => {
-                            const nombreJugador = `${j.jugador_nombre} ${j.jugador_apellidos} - ${j.nombre_alias}`
+                            const nombreJugador = `${j.jugador_nombre || ''} ${j.jugador_apellidos || ''}`.trim()
+                                + (j.nombre_alias ? ` - ${j.nombre_alias}` : '');
                             return `• ${nombreJugador}`;
                         })
                         .join('\n');
                     
                     alert(
                         `❌ NO SE PUEDE INICIAR EL TORNEO\n\n` +
-                        `HAY ${inscripcionesIncompletas.length} INSCRIPCIÓN(ES) INCOMPLETA(S):\n\n` +
+                        `HAY ${inscripcionesIncompletas.length} JUGADOR(ES) SIN LISTA DE EJÉRCITO:\n\n` +
                         `${nombresIncompletos}\n\n` +
-                        `Todos los jugadores deben completar:\n` +
-                        `✓ Nombre del ejército\n` +
-                        `✓ Facción del ejército\n` +
-                        `✓ Lista del ejército`
+                        `Todos los jugadores deben haber subido su lista del ejército.`
                     );
                     return;
                 }
 
                 const response = await torneosWarmasterApi.verificarPagos(torneoId);
 
-                const todosPagados = response.data.todosPagados;
-                const total = response.data.total || 0;
-                const pagados = response.data.pagados || 0;
-                const pendientes = response.data.pendientes || 0;
+                const datosPagos = response?.data || {};
+                const todosPagados = datosPagos.todosPagados;
+                const total = datosPagos.total || 0;
+                const pagados = datosPagos.pagados || 0;
+                const pendientes = datosPagos.pendientes || 0;
 
                 if (pendientes > 0 || todosPagados === false) {
                     alert(
@@ -412,7 +409,7 @@ function VistaGeneralWarmaster({ torneoId: propTorneoId, onUpdate }) {
 
             } catch (error) {
                 console.error('Error al verificar pagos:', error);
-                alert('❌ Error al verificar los pagos. Intenta de nuevo.');
+                alert(`❌ Error al verificar los pagos:\n${error.message || 'Intenta de nuevo.'}`);
                 return;
             }
         }
@@ -505,7 +502,7 @@ function VistaGeneralWarmaster({ torneoId: propTorneoId, onUpdate }) {
                 rol: 'organizador'
             });
 
-            if (response.data.tipo === 'activo') {
+            if (response?.data?.tipo === 'activo') {
                 alert(`✅ ${nuevoOrganizadorEmail} agregado como organizador`);
             } else {
                 alert(`📧 Invitación enviada a ${nuevoOrganizadorEmail}`);

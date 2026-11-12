@@ -20,13 +20,13 @@ function VistaGeneralSaga({ torneoId: propTorneoId, onUpdate }) {
     const { getEpoca, getEscenario, rondas, escenarios, getEstado } = useSagaI18n();
     const locale = i18n.language === 'en' ? 'en-GB' : 'es-ES';
 
-    const [torneo,              setTorneo]              = useState(null);
-    const [jugadores,           setJugadores]           = useState([]);
-    const [equipos,             setEquipos]             = useState([]);
-    const [loading,             setLoading]             = useState(true);
-    const [modoEdicion,         setModoEdicion]         = useState(false);
-    const [duracionTorneo,      setDuracionTorneo]      = useState("1");
-    const [datosEdicion,        setDatosEdicion]        = useState({
+    const [torneo, setTorneo] = useState(null);
+    const [jugadores, setJugadores] = useState([]);
+    const [equipos, setEquipos] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [modoEdicion, setModoEdicion] = useState(false);
+    const [duracionTorneo, setDuracionTorneo] = useState("1");
+    const [datosEdicion, setDatosEdicion] = useState({
         nombre_torneo: '', tipo_torneo: '',
         num_jugadores_equipo: JUGADORES_EQUIPO_RANGO.default,
         epocas_disponibles: [], rondas_max: RONDAS_DISPONIBLES[0].valor,

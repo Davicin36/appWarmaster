@@ -16,7 +16,6 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
     const [torneo, setTorneo] = useState(null);
     const [jugadores, setJugadores] = useState([]);
     const [emparejamientos, setEmparejamientos] = useState([]);
-    const [partidasGuardadas, setPartidasGuardadas] = useState([]);
     const [todasLasPartidas, setTodasLasPartidas] = useState([]);
     const [rondasExpandidas, setRondasExpandidas] = useState({});
     
@@ -34,6 +33,30 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
     const [emparejamientoEditando, setEmparejamientoEditando] = useState(null);
     const [modalEdicionAbierto, setModalEdicionAbierto] = useState(false);
 
+    // ── Datos de cada jugador en la previsualización / edición de emparejamientos ──
+    // Se buscan en la lista de inscritos (por usuario o por inscripción) y se completan con lo que traiga el emparejamiento
+    const infoJugador = (obj, id) => {
+        const clave = Number(id ?? obj?.jugador_id ?? obj?.id);
+        const inscrito = jugadores.find(j => Number(j.jugador_id) === clave) ||
+                         jugadores.find(j => Number(j.id) === clave) || null;
+        if (!inscrito && !obj) return null;
+        return { ...(obj || {}), ...(inscrito || {}) };
+    };
+    const nombreJugador = (j) => {
+        if (!j) return '';
+        const n = [j.jugador_nombre || j.nombre, j.jugador_apellidos || j.apellidos].filter(Boolean).join(' ');
+        return j.nombre_alias ? `${n} "${j.nombre_alias}"` : n;
+    };
+    const valido = (v) => v && v !== '-';
+    const FichaPreview = ({ jugador }) => (
+        <div className="jugador">
+            <div className="nombre">{nombreJugador(jugador)}</div>
+            {valido(jugador?.ejercito) && <div className="faccion">⚔️ {jugador.ejercito}</div>}
+            {valido(jugador?.bando) && <div className="faccion">🚩 {jugador.bando}</div>}
+            {valido(jugador?.club) && <div className="faccion">🏛️ {jugador.club}</div>}
+        </div>
+    );
+
     useEffect(() => {
         const token = localStorage.getItem('token');
         if (token) {
@@ -49,10 +72,16 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
         }
     }, []);
 
+    // Organizador = creador o coorganizador (es_coorganizador viene del backend)
     useEffect(() => {
-        if (torneo?.created_by && usuarioActual?.id) {
-            setEsOrganizador(torneo.created_by === usuarioActual.id);
+        if (!torneo || !usuarioActual?.id) {
+            setEsOrganizador(false);
+            return;
         }
+        setEsOrganizador(
+            Number(torneo.created_by) === Number(usuarioActual.id) ||
+            Number(torneo.es_coorganizador) === 1
+        );
     }, [torneo, usuarioActual]);
 
     useEffect(() => {
@@ -74,11 +103,8 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
             const dataJugadores = responseJugadores.data || responseJugadores || [];
             setJugadores(Array.isArray(dataJugadores) ? dataJugadores : []);
 
+            // Una sola carga pública con todas las rondas (la ronda actual se saca de aquí)
             await cargarTodasLasPartidas(dataTorneo.id);
-            
-            if (dataTorneo.ronda_actual) {
-                await cargarPartidasRonda(dataTorneo.id, dataTorneo.ronda_actual);
-            }       
         } catch (err) {
             console.error('Error al cargar datos:', err);
             setError('No se pudieron cargar los datos del torneo');
@@ -89,6 +115,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
 
     const cargarTodasLasPartidas = async (tId = torneoId) => {
         try {
+            setCargandoPartidas(true);
             const response = await torneosWarmasterApi.obtenerPartidasTorneo(tId);
             const partidas = response?.data || response || [];
             const partidasArray = Array.isArray(partidas) ? partidas : [];
@@ -97,27 +124,22 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
         } catch (err) {
             console.error('Error al cargar todas las partidas:', err);
             setTodasLasPartidas([]);
-        }
-    };
-
-    const cargarPartidasRonda = async (tId = torneoId, ronda = torneo?.ronda_actual) => {
-        try {
-            setCargandoPartidas(true);
-            
-            const response = await torneosWarmasterApi.obtenerEmparejamientosIndividuales(tId, ronda);
-
-            const partidas = response?.data || response || [];
-            const partidasArray = Array.isArray(partidas) ? partidas : [];
-
-            setPartidasGuardadas(partidasArray);
-             
-        } catch (err) {
-            console.error('Error al cargar partidas:', err);
-            setPartidasGuardadas([]);
         } finally {
             setCargandoPartidas(false);
         }
     };
+
+    // Ronda actual: la del torneo o, si es mayor, la última que tenga partidas
+    // (así un torneo finalizado siempre muestra su última ronda, también sin sesión)
+    const ultimaRondaConPartidas = todasLasPartidas.reduce((max, p) => Math.max(max, Number(p.ronda) || 0), 0);
+    const rondaActual = Math.max(Number(torneo?.ronda_actual) || 0, ultimaRondaConPartidas);
+
+    // Partidas de la ronda actual (derivadas de todas las partidas)
+    const partidasGuardadas = todasLasPartidas.filter(p => Number(p.ronda) === rondaActual);
+
+    // Ronda que se genera/guarda (mínimo la 1)
+    const rondaObjetivo = Math.max(rondaActual, 1);
+    const rondasMax = Number(torneo?.rondas_max) || 0;
 
     const partidasPorRonda = () => {
         const grupos = {};
@@ -139,12 +161,11 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
 
     const handleGenerarEmparejamientos = async () => {
         try {
-/*arreglarlo
-            if( torneo.estado ==='en_curso') {
-                 alert('⚠️ El torneo debe estar en estado "En Curso" para generar emparejamientos.\n\nInicia el torneo primero.');
+            if (torneo?.estado !== 'en_curso') {
+                alert('⚠️ El torneo debe estar en estado "En Curso" para generar emparejamientos.\n\nInicia el torneo primero.');
                 return;
             }
-            */
+
             if (!torneoId) {
                 alert('⚠️ Error: No se encontró el ID del torneo');
                 return;
@@ -159,23 +180,32 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
             const responseClasificacion = await torneosWarmasterApi.obtenerClasificacionIndividual(torneoId);
             const clasificacion = responseClasificacion.data || responseClasificacion || [];
 
+            const listaClasificacion = Array.isArray(clasificacion) ? clasificacion : [];
             const participantes = jugadores.map(j => {
-                const stats = clasificacion.find(c => c.jugador_id === j.jugador_id || c.jugador_id === j.id);
+                // clasificacion.jugador_id = usuarios.id = jugadores.jugador_id
+                const stats = listaClasificacion.find(c => Number(c.jugador_id) === Number(j.jugador_id));
                 return {
                     ...j,
-                    puntos_victoria: stats?.puntos_victoria_totales || 0,
-                    puntos_masacre: stats?.puntos_masacre_totales || 0,                
+                    puntos_victoria: Number(stats?.puntos_victoria_totales) || 0,
+                    puntos_masacre: Number(stats?.puntos_masacre_totales) || 0,
                 };
             });
 
             const nuevosEmparejamientos = await generarEmparejamientosIndividuales(
                 torneoId,
-                torneo.ronda_actual || 1,
+                rondaObjetivo,
                 participantes
             );
             
-            setEmparejamientos(Array.isArray(nuevosEmparejamientos) ? nuevosEmparejamientos : []);
-            alert(`✅ ${nuevosEmparejamientos.length} emparejamientos generados correctamente`);
+            const lista = Array.isArray(nuevosEmparejamientos) ? nuevosEmparejamientos : [];
+            setEmparejamientos(lista);
+            setModoEdicion(false);
+
+            const mismosClub = lista.filter(mismoClub).length;
+            alert(
+                `✅ ${lista.length} emparejamientos generados correctamente` +
+                (mismosClub > 0 ? `\n\n⚠️ ${mismosClub} mesa(s) con jugadores del mismo club. Puedes cambiarlas en "Editar Emparejamientos".` : '')
+            );
             
         } catch (error) {
             console.error('❌ Error al generar emparejamientos:', error);
@@ -194,15 +224,15 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                 return;
             }
       
-            const nombreEscenario = torneo[`partida_ronda_${torneo.ronda_actual}`];
+            const nombreEscenario = torneo[`partida_ronda_${rondaObjetivo}`];
             
             if (!nombreEscenario) {
-                alert(`⚠️ No se encontró el escenario configurado para la Ronda ${torneo.ronda_actual}`);
+                alert(`⚠️ No se encontró el escenario configurado para la Ronda ${rondaObjetivo}`);
                 return;
             }
 
             const confirmar = window.confirm(
-                `¿Guardar ${emparejamientos.length} emparejamientos para la Ronda ${torneo.ronda_actual}?\n\n` +
+                `¿Guardar ${emparejamientos.length} emparejamientos para la Ronda ${rondaObjetivo}?\n\n` +
                 `Escenario: ${nombreEscenario}`
             );
             
@@ -220,7 +250,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                             jugador2_id: partida.jugador2_id,
                             es_bye: partida.es_bye || 0,
                             nombre_partida: nombreEscenario,
-                            ronda: torneo.ronda_actual,
+                            ronda: rondaObjetivo,
                         });
                     });
                 } else {
@@ -230,7 +260,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                         jugador2_id: emp.jugador2_id,
                         es_bye: emp.es_bye || 0,
                         nombre_partida: nombreEscenario,
-                        ronda: torneo.ronda_actual,
+                        ronda: rondaObjetivo,
                     });
                 }
             });
@@ -252,15 +282,16 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
             await torneosWarmasterApi.guardarEmparejamientosIndividuales(
                 torneo.id,
                 todasLasPartidas,
-                torneo.ronda_actual
+                rondaObjetivo
             );
 
-            alert(`✅ ${emparejamientos.length} partidas creadas para la Ronda ${torneo.ronda_actual}\nEscenario: ${nombreEscenario}`);
+            alert(`✅ ${emparejamientos.length} partidas creadas para la Ronda ${rondaObjetivo}\nEscenario: ${nombreEscenario}`);
 
             setEmparejamientos([]);
+            setModoEdicion(false);
 
-            await cargarPartidasRonda();
-            await cargarTodasLasPartidas();
+            // El backend actualiza ronda_actual al guardar → recargar torneo y partidas
+            await cargarDatos();
         
         } catch (err) {
             console.error('❌ Error completo al guardar:', err);
@@ -278,20 +309,31 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                 return;
             }
 
-            if (torneo.ronda_actual >= torneo.rondas_max) {
+            // La clasificación solo cuenta partidas confirmadas: sin esto la siguiente ronda se empareja mal
+            const sinConfirmar = partidasGuardadas.filter(p => !Number(p.resultado_confirmado));
+            if (sinConfirmar.length > 0) {
+                alert(
+                    `⚠️ Hay ${sinConfirmar.length} partida(s) sin confirmar. ` +
+                    `Confírmalas todas (también los BYE) antes de generar la siguiente ronda.\n\n` +
+                    sinConfirmar.map(p => `• Mesa ${p.mesa ?? '-'}`).join('\n')
+                );
+                return;
+            }
+
+            if (rondaActual >= rondasMax) {
                 alert('⚠️ Ya se han jugado todas las rondas del torneo');
                 return;
             }
 
             const confirmar = window.confirm(
-                `¿Generar emparejamientos para la Ronda ${torneo.ronda_actual + 1}?\n\n` +
+                `¿Generar emparejamientos para la Ronda ${rondaActual + 1}?\n\n` +
                 `Se calcularán los emparejamientos basados en los resultados actuales.`
             );
 
             if (!confirmar) return;
 
             await torneosWarmasterApi.actualizarTorneo(torneo.id, {
-                ronda_actual: torneo.ronda_actual + 1
+                ronda_actual: rondaActual + 1
             });
 
             await cargarDatos();
@@ -312,6 +354,80 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
         );
     };
 
+    const todasLasPartidasConfirmadas = () =>
+        partidasGuardadas.length > 0 && partidasGuardadas.every(p => !!Number(p.resultado_confirmado));
+
+    // Datos del jugador (club, ejército) a partir de la lista de inscritos
+    const datosJugador = (jugadorId) =>
+        jugadores.find(j => Number(j.jugador_id) === Number(jugadorId)) || null;
+
+    // En la previsualización: ¿los dos jugadores son del mismo club?
+    const mismoClub = (emp) => {
+        if (!emp || Number(emp.es_bye) || !emp.jugador2_id) return false;
+        const c1 = (emp.jugador1?.club || datosJugador(emp.jugador1_id)?.club || '').trim().toLowerCase();
+        const c2 = (emp.jugador2?.club || datosJugador(emp.jugador2_id)?.club || '').trim().toLowerCase();
+        return !!c1 && c1 === c2;
+    };
+
+    // Confirmar de una vez todas las partidas con resultado (y los BYE) de la ronda actual
+    const confirmarTodasLasPartidas = async () => {
+        const porConfirmar = partidasGuardadas.filter(p => !Number(p.resultado_confirmado) && tieneDatos(p));
+        const sinResultado = partidasGuardadas.filter(p => !Number(p.resultado_confirmado) && !tieneDatos(p));
+
+        if (porConfirmar.length === 0) {
+            alert(sinResultado.length > 0
+                ? `⚠️ No hay partidas para confirmar: ${sinResultado.length} mesa(s) aún sin resultado.`
+                : '✅ Todas las partidas ya están confirmadas');
+            return;
+        }
+
+        if (!window.confirm(
+            `¿Confirmar ${porConfirmar.length} partida(s) de la Ronda ${rondaActual}?\n\n` +
+            `Los puntos se sumarán a la clasificación.` +
+            (sinResultado.length > 0 ? `\n\n⚠️ ${sinResultado.length} mesa(s) sin resultado se quedarán pendientes.` : '')
+        )) return;
+
+        try {
+            setGuardando(true);
+            const resultados = await Promise.allSettled(
+                porConfirmar.map(p => torneosWarmasterApi.confirmarResultado(torneo.id, p.id, true))
+            );
+            const fallidas = porConfirmar.filter((_, i) => resultados[i].status === 'rejected');
+            await cargarTodasLasPartidas();
+            alert(fallidas.length === 0
+                ? `✅ ${porConfirmar.length} partida(s) confirmadas`
+                : `⚠️ ${porConfirmar.length - fallidas.length} confirmadas, ${fallidas.length} con error:\n` +
+                  fallidas.map(p => `• Mesa ${p.mesa ?? '-'}`).join('\n'));
+        } catch (err) {
+            alert(`❌ Error: ${err.message}`);
+        } finally {
+            setGuardando(false);
+        }
+    };
+
+    // Eliminar los emparejamientos de la ronda actual (solo si no hay nada confirmado)
+    const eliminarRondaActual = async () => {
+        if (partidasGuardadas.some(p => Number(p.resultado_confirmado))) {
+            alert('⚠️ Hay partidas confirmadas en esta ronda. Desconfírmalas antes de eliminar la ronda.');
+            return;
+        }
+        if (!window.confirm(`⚠️ ¿Eliminar los ${partidasGuardadas.length} emparejamientos de la Ronda ${rondaActual}?\n\nSe perderán los resultados introducidos.`)) return;
+
+        try {
+            setGuardando(true);
+            const resultados = await Promise.allSettled(
+                partidasGuardadas.map(p => torneosWarmasterApi.eliminarPartida(p.id, torneo.id))
+            );
+            const fallidas = resultados.filter(r => r.status === 'rejected').length;
+            await cargarDatos();
+            alert(fallidas === 0 ? `✅ Ronda ${rondaActual} eliminada` : `⚠️ ${fallidas} partida(s) no se pudieron eliminar`);
+        } catch (err) {
+            alert(`❌ Error: ${err.message}`);
+        } finally {
+            setGuardando(false);
+        }
+    };
+
     const puedeEditarPartidas = () => {
         return torneo?.estado === 'en_curso';
     };
@@ -330,12 +446,36 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                partida.resultado_pw !== 'pendiente';
     };
 
+
+    // ¿El usuario conectado juega esta partida?
+    // (jugadorN_usuario_id = id de usuario; jugadorN_id = id de inscripción)
+    const esJugadorDeLaPartida = (partida) => {
+        if (!usuarioActual?.id || !partida) return false;
+        const yo = Number(usuarioActual.id);
+        const inscritos = [
+            ...(jugadores || [])
+        ];
+        return [1, 2, 3, 4].some(n => {
+            const usuario = partida[`jugador${n}_usuario_id`];
+            if (usuario !== null && usuario !== undefined) return Number(usuario) === yo;
+            const inscripcion = partida[`jugador${n}_id`];
+            if (inscripcion === null || inscripcion === undefined) return false;
+            const inscrito = inscritos.find(j => Number(j.id) === Number(inscripcion));
+            return !!inscrito && Number(inscrito.jugador_id) === yo;
+        });
+    };
+
     const puedeEditarEstaPartida = (partida) => {
-        if (partida.resultado_confirmado) {
+        if (Number(partida.resultado_confirmado)) {
             return false;
         }
         
         if (esBye(partida)) {
+            return false;
+        }
+
+        // Solo los jugadores de la partida (o un organizador)
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) {
             return false;
         }
         
@@ -345,6 +485,11 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
     const abrirModalPartida = (partida) => {
         if (!puedeEditarPartidas()) {
             alert('⚠️ El torneo debe estar "En Curso" para poder introducir resultados.\n\nCambia el estado del torneo primero.');
+            return;
+        }
+
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) {
+            alert('⚠️ Solo los jugadores de esta partida pueden introducir el resultado.');
             return;
         }
 
@@ -361,7 +506,6 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                 : '⚠️ Resultado desconfirmado. Los puntos se han restado de las clasificaciones.'
             );
             
-            await cargarPartidasRonda();
             await cargarTodasLasPartidas();
             
         } catch (error) {
@@ -371,7 +515,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
     };
 
     const renderPartidaIndividual = (partida, index, esRondaActual) => {
-        const estaConfirmado = partida.resultado_confirmado;
+        const estaConfirmado = !!Number(partida.resultado_confirmado);
         const puedeEditar = esRondaActual && puedeEditarEstaPartida(partida) && !esBye(partida);
 
         return (
@@ -400,7 +544,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                                 estaConfirmado 
                                     ? '¿Desconfirmar este resultado?\n\nLos puntos se restarán de la clasificación.'
                                     : (esBye(partida) 
-                                        ? '⭐ ¿Confirmar este BYE?\n\nSe sumarán 3 PV y 150 PM a la clasificación.'
+                                        ? `⭐ ¿Confirmar este BYE?\n\nSe sumarán ${Number(partida.puntos_victoria_j1) || 0} PV y ${Number(partida.puntos_masacre_j1) || 0} PM a la clasificación.`
                                         : '¿Confirmar este resultado?\n\nLos puntos se sumarán a la clasificación.')
                             )) {
                                 confirmarPartida(partida.id, !estaConfirmado);
@@ -414,6 +558,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                 <div className={`mesa-numero ${estaConfirmado ? 'confirmado' : (tieneDatos(partida) ? 'por-confirmar' : 'pendiente')} ${esOrganizador && esRondaActual ? 'con-margen' : ''}`}>
                     Mesa {partida.mesa || index + 1}
                     {esBye(partida) ? ' ⭐ BYE' : ''}
+                    {esJugadorDeLaPartida(partida) && <span style={{ marginLeft: '0.5rem' }}>⭐ Tu partida</span>}
                     {partida.nombre_partida && (
                         <div className="escenario-partida">
                             📋 {partida.nombre_partida}
@@ -425,7 +570,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                     <div className="jugador">
                         <div className="nombre">
                             {partida.jugador1_nombre}
-                            {partida.jugador1?.nombre_alias && ` "${partida.jugador1.nombre_alias}"`}
+                            {(partida.jugador1_alias || partida.jugador1?.nombre_alias) && ` "${partida.jugador1_alias || partida.jugador1.nombre_alias}"`}
                         </div>
                         {partida.jugador1?.ejercito && (
                             <div className="faccion">⚔️ {partida.jugador1.ejercito}</div>
@@ -442,7 +587,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                         <div className="jugador">
                             <div className="nombre">
                                 {partida.jugador2_nombre}
-                                {partida.jugador2?.nombre_alias && ` "${partida.jugador2.nombre_alias}"`}
+                                {(partida.jugador2_alias || partida.jugador2?.nombre_alias) && ` "${partida.jugador2_alias || partida.jugador2.nombre_alias}"`}
                             </div>
                             {partida.jugador2?.ejercito && (
                                 <div className="faccion">⚔️ {partida.jugador2.ejercito}</div>
@@ -456,7 +601,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                         <div className="jugador bye">
                             <div>⭐ BYE</div>
                             <div>Victoria automática</div>
-                            <div>3 PV | 150 PM</div>
+                            <div>{Number(partida.puntos_victoria_j1) || 0} PV | {Number(partida.puntos_masacre_j1) || 0} PM</div>
                         </div>
                     )}
                 </div>
@@ -466,8 +611,9 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
 
     const eliminarEmparejamiento = (index) => {
         if (window.confirm('¿Eliminar este emparejamiento?')) {
-            const nuevosEmp = [...emparejamientos];
-            nuevosEmp.splice(index, 1);
+            const nuevosEmp = emparejamientos
+                .filter((_, i) => i !== index)
+                .map((emp, i) => ({ ...emp, mesa: i + 1 }));
             setEmparejamientos(nuevosEmp);
             alert('✅ Emparejamiento eliminado');
         }
@@ -482,13 +628,9 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
     const nuevosEmp = [...emparejamientos];
 
     // Buscar los objetos jugador completos para que la preview muestre los nombres
-    const jugador1 = jugadores.find(
-            j => j.jugador_id === nuevosDatos.jugador1_id || j.id === nuevosDatos.jugador1_id
-        );
+        const jugador1 = jugadores.find(j => Number(j.jugador_id) === Number(nuevosDatos.jugador1_id));
         const jugador2 = nuevosDatos.jugador2_id
-            ? jugadores.find(
-                j => j.jugador_id === nuevosDatos.jugador2_id || j.id === nuevosDatos.jugador2_id
-            )
+            ? jugadores.find(j => Number(j.jugador_id) === Number(nuevosDatos.jugador2_id))
             : null;
 
         nuevosEmp[emparejamientoEditando.index] = {
@@ -537,7 +679,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
     }
 
     const grupos = partidasPorRonda();
-    const rondasAnteriores = Object.keys(grupos).filter(r => parseInt(r) < torneo.ronda_actual).sort((a, b) => b - a);
+    const rondasAnteriores = Object.keys(grupos).filter(r => parseInt(r) < rondaActual).sort((a, b) => b - a);
     const minParticipantes = jugadores.length;
 
     return (
@@ -546,12 +688,12 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                 <div>
                     <div>
                         <h2>🎲 Emparejamientos</h2>
-                        <p>Ronda {torneo.ronda_actual} de {torneo.rondas_max}</p>
+                        <p>Ronda {rondaObjetivo} de {torneo.rondas_max}</p>
                         
                         {(torneo.estado === 'en_curso' || torneo.estado === 'finalizado') && (
                             <>
-                                {torneo[`partida_ronda_${torneo.ronda_actual}`] && (
-                                    <p>📋 {torneo[`partida_ronda_${torneo.ronda_actual}`]}</p>
+                                {torneo[`partida_ronda_${rondaActual}`] && (
+                                    <p>📋 {torneo[`partida_ronda_${rondaActual}`]}</p>
                                 )}
                             </>
                         )}
@@ -561,14 +703,14 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                         )}
                     </div>
                     
-                    {!esVistaPublica && (
+                    {!esVistaPublica && esOrganizador && (
                         <div className="botones-grupo">
                             <button 
                                 onClick={handleGenerarEmparejamientos}
                                 className="btn-primary"
                                 disabled={minParticipantes < 2 || guardando || partidasGuardadas.length > 0 || modoEdicion || torneo.estado !== 'en_curso'}
                             >
-                                🎲 Generar Emparejamientos
+                                🎲 Generar Ronda
                             </button>
 
                             {emparejamientos.length > 0 && partidasGuardadas.length === 0 && (
@@ -603,13 +745,34 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                                 </>
                             )}
 
-                            {partidasGuardadas.length > 0 && todasLasPartidasCompletas() && (
+                            {esOrganizador && partidasGuardadas.length > 0 && todasLasPartidasCompletas() && rondaActual < rondasMax && torneo.estado === 'en_curso' && (
                                 <button 
                                     onClick={generarSiguienteRonda}
-                                    disabled={torneo.ronda_actual >= torneo.rondas_max}
                                     className="btn-warning"
+                                    title={todasLasPartidasConfirmadas() ? '' : 'Confirma todos los resultados primero'}
                                 >
-                                    ⏭️ Generar Ronda {torneo.ronda_actual + 1}
+                                    ⏭️ Generar Ronda {rondaActual + 1}
+                                </button>
+                            )}
+
+                            {partidasGuardadas.length > 0 && torneo.estado === 'en_curso' && !todasLasPartidasConfirmadas() && (
+                                <button
+                                    onClick={confirmarTodasLasPartidas}
+                                    className="btn-success"
+                                    disabled={guardando}
+                                >
+                                    {guardando ? '⏳ Confirmando...' : '✅ Confirmar Todas'}
+                                </button>
+                            )}
+
+                            {partidasGuardadas.length > 0 && torneo.estado === 'en_curso' && (
+                                <button
+                                    onClick={eliminarRondaActual}
+                                    className="btn-danger"
+                                    disabled={guardando}
+                                    title="Eliminar los emparejamientos de la ronda actual"
+                                >
+                                    🗑️ Eliminar Ronda
                                 </button>
                             )}
                         </div>
@@ -638,6 +801,9 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                             <>⏳ Partidas completadas: {partidasGuardadas.filter(p => p.resultado_pw && p.resultado_pw !== 'pendiente').length}/{partidasGuardadas.length}</>
                         )}
                     </p>
+                    <p>
+                        🔒 Confirmadas: {partidasGuardadas.filter(p => Number(p.resultado_confirmado)).length}/{partidasGuardadas.length}
+                    </p>
                     {!todasLasPartidasCompletas() && puedeEditarPartidas() && (
                         <p>Haz clic en cualquier partida para registrar sus resultados</p>
                     )}
@@ -664,15 +830,21 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                 <>
                     {partidasGuardadas.length === 0 && emparejamientos.length === 0 ? (
                         <div className="empty-message">
-                            <p>Haz clic en "Generar Emparejamientos" para crear los enfrentamientos de la ronda {torneo.ronda_actual}</p>
+                            <p>
+                                {esVistaPublica
+                                    ? `Los emparejamientos de la ronda ${rondaObjetivo} aún no están publicados`
+                                    : `Haz clic en "Generar Emparejamientos" para crear los enfrentamientos de la ronda ${rondaObjetivo}`}
+                            </p>
                         </div>
                     ) : (
                         <>
                             {emparejamientos.length > 0 && partidasGuardadas.length === 0 && (
                                 <div className="info-box">
                                     <p>
-                                        ℹ️ <strong>{emparejamientos.length} emparejamientos generados.</strong> 
-                                        {' '}Haz clic en "Guardar en BD" para crear las partidas en la base de datos.
+                                        ℹ️ <strong>{emparejamientos.length} emparejamientos generados.</strong>
+                                        {modoEdicion
+                                            ? ' Modo edición activo: usa ✏️ para cambiar rivales y 🗑️ para eliminar mesas.'
+                                            : ' Haz clic en "Guardar en BD" para crear las partidas en la base de datos.'}
                                     </p>
                                 </div>
                             )}
@@ -682,11 +854,17 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                                     renderPartidas(partidasGuardadas, true)
                                 ) : (
                                     emparejamientos.map((emp, index) => {
-                                        const jugador1Nombre = emp.jugador1?.nombre || emp.jugador1?.jugador_nombre;
-                                        const jugador2Nombre = emp.jugador2 ? (emp.jugador2?.nombre || emp.jugador2?.jugador_nombre) : null;
-                                        
+                                        const esByePreview = !!Number(emp.es_bye) || !emp.jugador2_id;
+                                        const j1 = infoJugador(emp.jugador1, emp.jugador1_id);
+                                        const j2 = esByePreview ? null : infoJugador(emp.jugador2, emp.jugador2_id);
+                                        const avisoClub = mismoClub(emp);
+
                                         return (
-                                            <div key={index} className="emparejamiento-card">
+                                            <div
+                                                key={index}
+                                                className="emparejamiento-card"
+                                                style={avisoClub ? { border: '2px solid #f59e0b', background: '#fffbeb' } : undefined}
+                                            >
                                                 {modoEdicion && (
                                                     <div className="botones-edicion">
                                                         <button
@@ -707,18 +885,21 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                                                 )}
                                                 <div className="mesa-numero preview">
                                                     Mesa {emp.mesa || index + 1}
-                                                    {emp.es_bye && ' ⭐ BYE'}
+                                                    {esByePreview && ' ⭐ BYE'}
                                                 </div>
+                                                {avisoClub && (
+                                                    <div style={{ color: '#b45309', fontWeight: 600, fontSize: '0.85rem', margin: '0.25rem 0' }}>
+                                                        ⚠️ Mismo club
+                                                    </div>
+                                                )}
                                                 <div className="enfrentamiento">
-                                                    <div className="jugador">
-                                                        <div className="nombre">{jugador1Nombre}</div>
-                                                    </div>
+                                                    <FichaPreview jugador={j1} />
                                                     <div className="vs">VS</div>
-                                                    <div className="jugador">
-                                                        <div className="nombre">
-                                                            {emp.es_bye ? '⭐ BYE' : jugador2Nombre}
-                                                        </div>
-                                                    </div>
+                                                    {esByePreview ? (
+                                                        <div className="jugador bye"><div>⭐ BYE</div><div>Victoria automática</div></div>
+                                                    ) : (
+                                                        <FichaPreview jugador={j2} />
+                                                    )}
                                                 </div>
                                             </div>
                                         );
@@ -775,7 +956,6 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                         setPartidaSeleccionada(null);
                     }}
                     onGuardar={() => {
-                        cargarPartidasRonda();
                         cargarTodasLasPartidas();
                         setModalAbierto(false);
                         setPartidaSeleccionada(null);
@@ -788,6 +968,7 @@ function VistaEmparejamientosWarmaster({ torneoId: propTorneoId, esVistaPublica 
                     jugadores={jugadores}
                     equipos={[]}
                     esTorneoEquipos={false}
+                    campoIdJugador="jugador_id"
                     onClose={() => {
                         setModalEdicionAbierto(false);
                         setEmparejamientoEditando(null);

@@ -22,8 +22,8 @@ import '@/estilos/inscripcionesEquipo.css';
 const miembroVacio = (overrides = {}) => ({
     nombre: "", email: "", epoca: "", banda: "",
     warlordSeleccionado: null,
-    puntos: { guardias:0, guerreros:0, levas:0, mercenarios:0, elefantes:0, carros:0, tambor:0, curaids:0, perros:0, berserkers:0, cerdos:0 },
-    unidadesEspeciales: {}, opcionesBanda: {}, tiposTropaPersonalizados: {},
+    puntos: { guardias:0, guerreros:0, levas:0, mercenarios:0, elefantes:0, carros:0, tambor:0, curaids:0, perros:0, berserkers:0, cerdos:0, legionarios:0, seguidores:0 },
+    unidadesEspeciales: {}, unidadesGratuitas: {}, opcionesBanda: {}, tiposTropaPersonalizados: {},
     detalleMercenarios: "", esCapitan: false, esYo: false, usuarioValido: null,
     ...overrides,
 });
@@ -45,7 +45,7 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
 
     const jugadoresPorEquipo = torneo?.num_jugadores_equipo;
     const puntosMaximos      = torneo?.puntos_banda || PUNTOS_BANDA_RANGO.default;
-    const { epocasArray, todasLasBandas, mapaBandaAEpoca } = React.useMemo(
+    const { epocasArray, todasLasBandas } = React.useMemo(
         () => procesarEpocasYBandas(torneo?.epocas_disponibles), [torneo?.epocas_disponibles]
     );
 
@@ -71,8 +71,8 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                             return {
                                 nombre: m.nombre, email: m.email, epoca: m.epoca, banda: m.banda || "",
                                 warlordSeleccionado: c.warlordLegendario?.valor || null,
-                                puntos: { guardias:parseFloat(c.guardias||0), guerreros:parseFloat(c.guerreros||0), levas:parseFloat(c.levas||0), mercenarios:parseFloat(c.mercenarios||0), elefantes:parseFloat(c.elefantes||0), carros:parseFloat(c.carros||0), tambor:parseFloat(c.tambor||0), curaids:parseFloat(c.curaids||0), perros:parseFloat(c.perros||0), berserkers:parseFloat(c.berserkers||0), cerdos:parseFloat(c.cerdos||0) },
-                                unidadesEspeciales: c.unidadesEspeciales||{}, opcionesBanda: c.opcionesBanda||{}, tiposTropaPersonalizados: c.tiposTropaPersonalizados||{},
+                                puntos: { guardias:parseFloat(c.guardias||0), guerreros:parseFloat(c.guerreros||0), levas:parseFloat(c.levas||0), mercenarios:parseFloat(c.mercenarios||0), elefantes:parseFloat(c.elefantes||0), carros:parseFloat(c.carros||0), tambor:parseFloat(c.tambor||0), curaids:parseFloat(c.curaids||0), perros:parseFloat(c.perros||0), berserkers:parseFloat(c.berserkers||0), cerdos:parseFloat(c.cerdos||0), legionarios:parseFloat(c.legionarios||0), seguidores:parseFloat(c.seguidores||0) },
+                                unidadesEspeciales: c.unidadesEspeciales||{}, unidadesGratuitas: Object.fromEntries((Array.isArray(c.unidadesGratuitas)?c.unidadesGratuitas:[]).map(k=>[k,true])), opcionesBanda: c.opcionesBanda||{}, tiposTropaPersonalizados: c.tiposTropaPersonalizados||{},
                                 detalleMercenarios: c.detalleMercenarios||"", esCapitan: m.es_capitan,
                                 esYo: m.usuario_id===user.id, usuarioValido: m.estado_cuenta==='activo', estadoCuenta: m.estado_cuenta,
                             };
@@ -112,25 +112,26 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
         m[idx][campo] = valor;
         if (campo==='epoca') {
             m[idx].banda=""; m[idx].warlordSeleccionado=null;
-            m[idx].puntos={guardias:0,guerreros:0,levas:0,mercenarios:0,elefantes:0,carros:0,tambor:0,curaids:0,perros:0,berserkers:0,cerdos:0};
-            m[idx].unidadesEspeciales={}; m[idx].opcionesBanda={}; m[idx].tiposTropaPersonalizados={}; m[idx].detalleMercenarios="";
+            m[idx].puntos={guardias:0,guerreros:0,levas:0,mercenarios:0,elefantes:0,carros:0,tambor:0,curaids:0,perros:0,berserkers:0,cerdos:0,legionarios:0,seguidores:0};
+            m[idx].unidadesEspeciales={}; m[idx].unidadesGratuitas={}; m[idx].opcionesBanda={}; m[idx].tiposTropaPersonalizados={}; m[idx].detalleMercenarios="";
         }
         if (campo==='banda') {
             m[idx].warlordSeleccionado=null;
             if (!valor) {
-                m[idx].puntos={guardias:0,guerreros:0,levas:0,mercenarios:0,elefantes:0,carros:0,tambor:0,curaids:0,perros:0,berserkers:0,cerdos:0};
-                m[idx].unidadesEspeciales={}; m[idx].opcionesBanda={}; m[idx].tiposTropaPersonalizados={}; m[idx].detalleMercenarios="";
+                m[idx].puntos={guardias:0,guerreros:0,levas:0,mercenarios:0,elefantes:0,carros:0,tambor:0,curaids:0,perros:0,berserkers:0,cerdos:0,legionarios:0,seguidores:0};
+                m[idx].unidadesEspeciales={}; m[idx].unidadesGratuitas={}; m[idx].opcionesBanda={}; m[idx].tiposTropaPersonalizados={}; m[idx].detalleMercenarios="";
             } else {
-                const c = obtenerConfiguracionBanda(valor);
+                const c = obtenerConfiguracionBanda(valor, m[idx].epoca);
                 const p = {...m[idx].puntos};
                 if(!c.permiteElefantes) p.elefantes=0; if(!c.permiteCarros) p.carros=0;
                 if(!c.permiteTambor) p.tambor=0; if(!c.permiteCuraids) p.curaids=0;
                 if(!c.permitePerros) p.perros=0; if(!c.permiteBerserkers) p.berserkers=0;
+                if(!c.permiteLegionarios) p.legionarios=0; if(!c.permiteSeguidores) p.seguidores=0;
                 if(!permiteTipoTropa(c,'guardias')) p.guardias=0;
                 if(!permiteTipoTropa(c,'guerreros')) p.guerreros=0;
                 if(!permiteTipoTropa(c,'levas')) p.levas=0;
                 if(!permiteTipoTropa(c,'mercenarios')) { p.mercenarios=0; m[idx].detalleMercenarios=""; }
-                if(c.epoca!=='Anibal') p.cerdos=0;
+                if(c.epoca!=='Ánibal') p.cerdos=0;
                 m[idx].puntos=p;
                 if(!c.unidadesEspeciales?.length) m[idx].unidadesEspeciales={};
                 if(!c.tiposTropaPersonalizados) m[idx].tiposTropaPersonalizados={};
@@ -145,6 +146,12 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
     const actualizarWarlord = (idx, valor) => {
         const m=[...miembrosEquipo]; const vf=valor||null;
         m[idx].warlordSeleccionado=vf;
+        // Las unidades gratuitas dependen del warlord: al cambiarlo se desmarcan
+        m[idx].unidadesGratuitas={};
+        // Si ni la banda ni el nuevo warlord permiten legionarios/seguidores, se ponen a 0
+        {const c=obtenerConfiguracionBanda(m[idx].banda,m[idx].epoca);const iw=vf?obtenerInfoCompletaWarlord(m[idx].epoca,m[idx].banda,vf):{};
+         if(!c.permiteLegionarios&&!iw.permiteLegionarios) m[idx].puntos={...m[idx].puntos,legionarios:0};
+         if(!c.permiteSeguidores&&!iw.permiteSeguidores) m[idx].puntos={...m[idx].puntos,seguidores:0};}
         if(vf){
             const info=obtenerInfoCompletaWarlord(m[idx].epoca,m[idx].banda,vf);
             if(info.restricciones.prohibido.length>0){
@@ -158,6 +165,8 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
 
     const actualizarPuntos = (idx,tipo,val) => { const m=[...miembrosEquipo]; m[idx].puntos[tipo]=parseFloat(val)||0; if(tipo==='mercenarios'&&parseFloat(val)===0) m[idx].detalleMercenarios=""; setMiembrosEquipo(m); };
     const actualizarUnidadEspecial=(idx,k,val)=>{const m=[...miembrosEquipo];m[idx].unidadesEspeciales[k]=parseFloat(val)||0;setMiembrosEquipo(m);};
+    // Unidades gratuitas (0 puntos): se marcan sí/no y no suman puntos
+    const actualizarUnidadGratuita=(idx,k,marcada)=>{const m=[...miembrosEquipo];m[idx].unidadesGratuitas={...(m[idx].unidadesGratuitas||{}),[k]:marcada};if(m[idx].unidadesEspeciales?.[k]!==undefined){const ue={...m[idx].unidadesEspeciales};delete ue[k];m[idx].unidadesEspeciales=ue;}setMiembrosEquipo(m);};
     const actualizarOpcionBanda=(idx,id,val)=>{const m=[...miembrosEquipo];m[idx].opcionesBanda[id]=val;setMiembrosEquipo(m);};
     const actualizarTropaPersonalizada=(idx,id,val)=>{const m=[...miembrosEquipo];m[idx].tiposTropaPersonalizados[id]=parseFloat(val)||0;setMiembrosEquipo(m);};
     const marcarComoCapitan=(idx)=>setMiembrosEquipo(miembrosEquipo.map((m,i)=>({...m,esCapitan:i===idx})));
@@ -173,10 +182,10 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
 
     // Calculo de puntos
     const calcularTotalPuntos=(m)=>{
-        const c=m.banda?obtenerConfiguracionBanda(m.banda):null;
+        const c=m.banda?obtenerConfiguracionBanda(m.banda,m.epoca):null;
         if(c?.tiposTropaPersonalizados){let t=0;Object.keys(m.tiposTropaPersonalizados).forEach(id=>{const can=m.tiposTropaPersonalizados[id];const tc=c.tiposTropaPersonalizados.find(x=>x.id===id);if(tc)t+=can*tc.puntos;});return t;}
         const esp=Object.values(m.unidadesEspeciales||{}).reduce((a,v)=>a+v,0);
-        return m.puntos.guardias+m.puntos.guerreros+m.puntos.levas+m.puntos.mercenarios+m.puntos.elefantes+m.puntos.carros+m.puntos.tambor+m.puntos.curaids+m.puntos.perros+m.puntos.berserkers+m.puntos.cerdos+esp;
+        return m.puntos.guardias+m.puntos.guerreros+m.puntos.levas+m.puntos.mercenarios+m.puntos.elefantes+m.puntos.carros+m.puntos.tambor+m.puntos.curaids+m.puntos.perros+m.puntos.berserkers+m.puntos.cerdos+m.puntos.legionarios+m.puntos.seguidores+esp;
     };
     const calcularPuntosMaximosMiembro=(m)=>(!m.banda||!m.epoca)?puntosMaximos:calcularPuntosDisponibles(puntosMaximos,m.epoca,m.banda,m.warlordSeleccionado);
     const validarPuntosMiembro=(m)=>Math.abs(calcularTotalPuntos(m)-calcularPuntosMaximosMiembro(m))<0.01;
@@ -184,11 +193,12 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
     const construirDatosMiembro=(m)=>{
         const d={nombre:m.nombre.trim(),email:m.email.toLowerCase().trim(),epoca:m.epoca,banda:m.banda||null,esCapitan:m.esCapitan};
         if(m.banda){
-            const c=obtenerConfiguracionBanda(m.banda);
+            const c=obtenerConfiguracionBanda(m.banda,m.epoca);
             if(m.warlordSeleccionado){const ow=obtenerOpcionesWarlordLegendario(m.epoca,m.banda);const op=ow?.opciones.find(o=>o.valor===m.warlordSeleccionado);if(op)d.warlordLegendario={valor:m.warlordSeleccionado,nombre:op.nombre,costePuntos:op.costePuntos,bandaDesbloqueada:op.bandaDesbloqueada||null};}
             if(c.tiposTropaPersonalizados){d.tiposTropaPersonalizados=m.tiposTropaPersonalizados;}
-            else{d.puntos={};['guardias','guerreros','levas','mercenarios','elefantes','carros','tambor','curaids','perros','berserkers','cerdos'].forEach(k=>{if(m.puntos[k]>0)d.puntos[k]=m.puntos[k];});if(Object.keys(m.unidadesEspeciales||{}).length>0)d.unidadesEspeciales=m.unidadesEspeciales;}
+            else{d.puntos={};['guardias','guerreros','levas','mercenarios','elefantes','carros','tambor','curaids','perros','berserkers','cerdos','legionarios','seguidores'].forEach(k=>{if(m.puntos[k]>0)d.puntos[k]=m.puntos[k];});if(Object.keys(m.unidadesEspeciales||{}).length>0)d.unidadesEspeciales=m.unidadesEspeciales;}
             if(Object.keys(m.opcionesBanda||{}).length>0)d.opcionesBanda=m.opcionesBanda;
+            const gratis=Object.keys(m.unidadesGratuitas||{}).filter(k=>m.unidadesGratuitas[k]);if(gratis.length>0)d.unidadesGratuitas=gratis;
             if(m.detalleMercenarios?.trim())d.detalleMercenarios=m.detalleMercenarios;
         }
         return d;
@@ -204,11 +214,18 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
         const mc=mv.filter(m=>m.banda?.trim());
         const mp=mc.filter(m=>!validarPuntosMiembro(m));
         if(mp.length>0){setError(t('insc_equipo.val_puntos_incorrectos',{nombres:mp.map(m=>m.nombre).join(', ')}));return;}
-        for(const m of mc){const c=obtenerConfiguracionBanda(m.banda);if(c.opcionesBanda?.length>0){for(const o of c.opcionesBanda){if(o.obligatorio&&!m.opcionesBanda[o.id]){setError(t('insc_equipo.val_opcion_banda',{nombre:m.nombre,opcion:o.label}));return;}}}}
+        for(const m of mc){const c=obtenerConfiguracionBanda(m.banda,m.epoca);if(c.opcionesBanda?.length>0){for(const o of c.opcionesBanda){if(o.obligatorio&&!m.opcionesBanda[o.id]){setError(t('insc_equipo.val_opcion_banda',{nombre:m.nombre,opcion:o.label}));return;}}}}
         for(const m of mc){if(m.warlordSeleccionado){const info=obtenerInfoCompletaWarlord(m.epoca,m.banda,m.warlordSeleccionado);const comp={elefantes:m.puntos.elefantes,carros:m.puntos.carros,levas:m.puntos.levas,guardias:m.puntos.guardias,guerreros:m.puntos.guerreros,mercenarios:m.puntos.mercenarios};const v=validarComposicionBanda(comp,info.restricciones);if(!v.valido){setError(t('insc_equipo.val_restricciones_warlord',{nombre:m.nombre,errores:v.errores.join(', ')}));return;}}}
         for(const m of mv){if(m.banda&&m.puntos.mercenarios>0&&!m.detalleMercenarios.trim()){setError(t('insc_equipo.val_detalle_mercenarios',{nombre:m.nombre}));return;}}
         const emails=mv.map(m=>m.email.toLowerCase());
         if(new Set(emails).size!==emails.length){setError(t('insc_equipo.val_emails_duplicados'));return;}
+        // Cada miembro del equipo debe jugar una época distinta
+        const epocaRepetida=mv.map(m=>m.epoca).find((ep,i,arr)=>ep&&arr.indexOf(ep)!==i);
+        if(epocaRepetida){
+            const conEsaEpoca=mv.filter(m=>m.epoca===epocaRepetida).map(m=>m.nombre).join(', ');
+            setError(`Dos miembros del equipo no pueden jugar la misma época ("${getEpoca(epocaRepetida)}": ${conEsaEpoca}). Cambia la época de uno de ellos.`);
+            return;
+        }
         if(!mv.some(m=>m.esCapitan)){setError(t('insc_equipo.val_capitan'));return;}
         try{
             setLoading(true);
@@ -219,7 +236,7 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
             const ins={nombreEquipo:nombreEquipo.trim(),miembros:modoEdicion?mv.map(construirDatosMiembro):otros.map(construirDatosMiembro)};
             if(!modoEdicion){
                 const md=construirDatosMiembro(misDatos);ins.miEpoca=misDatos.epoca;ins.miBanda=misDatos.banda||null;
-                if(misDatos.banda){const c=obtenerConfiguracionBanda(misDatos.banda);if(c.tiposTropaPersonalizados){ins.misTiposTropaPersonalizados=misDatos.tiposTropaPersonalizados;}else{ins.misPuntos=md.puntos;if(md.unidadesEspeciales)ins.misUnidadesEspeciales=md.unidadesEspeciales;}if(md.opcionesBanda)ins.misOpcionesBanda=md.opcionesBanda;if(md.detalleMercenarios)ins.miDetalleMercenarios=md.detalleMercenarios;if(md.warlordLegendario)ins.miWarlordLegendario=md.warlordLegendario;}
+                if(misDatos.banda){const c=obtenerConfiguracionBanda(misDatos.banda,misDatos.epoca);if(c.tiposTropaPersonalizados){ins.misTiposTropaPersonalizados=misDatos.tiposTropaPersonalizados;}else{ins.misPuntos=md.puntos;if(md.unidadesEspeciales)ins.misUnidadesEspeciales=md.unidadesEspeciales;}if(md.opcionesBanda)ins.misOpcionesBanda=md.opcionesBanda;if(md.unidadesGratuitas)ins.misUnidadesGratuitas=md.unidadesGratuitas;if(md.detalleMercenarios)ins.miDetalleMercenarios=md.detalleMercenarios;if(md.warlordLegendario)ins.miWarlordLegendario=md.warlordLegendario;}
             }
             let r;
             if(modoEdicion){r=await torneosSagaApi.actualizarInscripcionEquipos(torneoId,ins);alert(`✅ ${t('insc_equipo.exito_actualizar')}`);}
@@ -252,8 +269,11 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                     </div>
                     <div className="miembros-lista">
                         {miembrosEquipo.map((miembro,index)=>{
-                            const cfg=miembro.banda?obtenerConfiguracionBanda(miembro.banda):null;
-                            const bandas=miembro.epoca?todasLasBandas.filter(b=>mapaBandaAEpoca[b.nombre]===miembro.epoca):[];
+                            const cfg=miembro.banda?obtenerConfiguracionBanda(miembro.banda,miembro.epoca):null;
+                            const bandas=miembro.epoca?todasLasBandas.filter(b=>b.epocaTorneo===miembro.epoca):[];
+                            // Épocas que ya ha elegido otro miembro del equipo
+                            const epocasOcupadas=miembrosEquipo.filter((_,i)=>i!==index).map(m=>m.epoca).filter(Boolean);
+                            const epocaRepetida=!!miembro.epoca&&epocasOcupadas.includes(miembro.epoca);
                             const opWarlord=miembro.banda&&miembro.epoca&&torneo?.unidades_legendarias===1?obtenerOpcionesWarlordLegendario(miembro.epoca,miembro.banda):null;
                             const infoW=miembro.banda&&miembro.epoca?obtenerInfoCompletaWarlord(miembro.epoca,miembro.banda,miembro.warlordSeleccionado):{tieneWarlord:false,costePuntos:0,restricciones:{prohibido:[],mutuamenteExcluyentes:[]},unidadesDesbloqueadas:[]};
                             const pMax=calcularPuntosMaximosMiembro(miembro);
@@ -262,8 +282,9 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                             const pfE=cfg?.permiteElefantes||false,pfC=cfg?.permiteCarros||false,pfT=cfg?.permiteTambor||false,pfCu=cfg?.permiteCuraids||false,pfP=cfg?.permitePerros||false,pfB=cfg?.permiteBerserkers||false;
                             const tieneOpc=cfg?.opcionesBanda?.length>0;
                             const usaP=!!cfg?.tiposTropaPersonalizados;
+                            const pfLeg=!!(cfg?.permiteLegionarios||infoW.permiteLegionarios),pfSeg=!!(cfg?.permiteSeguidores||infoW.permiteSeguidores);
                             const pfGd=permiteTipoTropa(cfg||{},'guardias'),pfGr=permiteTipoTropa(cfg||{},'guerreros'),pfL=permiteTipoTropa(cfg||{},'levas'),pfM=permiteTipoTropa(cfg||{},'mercenarios');
-                            const pfCe=cfg?.epoca==='Anibal'&&torneo?.unidades_legendarias===1;
+                            const pfCe=cfg?.epoca==='Ánibal'&&torneo?.unidades_legendarias===1;
                             const uniEsp=(()=>{const b=cfg?.unidadesEspeciales||[];const d=infoW.unidadesDesbloqueadas||[];const t=[...b];d.forEach(u=>{if(!t.find(x=>x.nombre===u.nombre))t.push({...u,desbloquedaPorWarlord:true});});return t;})();
                             const opcBandaTrad=traducirOpciones(cfg?.opcionesBanda);
                             const tiposTrad=traducirTiposT(cfg?.tiposTropaPersonalizados);
@@ -294,17 +315,21 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                                         {/* EPOCA */}
                                         <div className="form-group">
                                             <label htmlFor={`epoca-${index}`}>{t('insc_equipo.epoca')} * <span style={{fontSize:'0.85rem',color:'#666',marginLeft:'0.5rem'}}>({t('insc_equipo.disponible',{count:epocasArray.length})})</span></label>
-                                            <select id={`epoca-${index}`} value={miembro.epoca} onChange={(e)=>actualizarMiembro(index,'epoca',e.target.value)} required disabled={loading}>
+                                            <select id={`epoca-${index}`} value={miembro.epoca} onChange={(e)=>actualizarMiembro(index,'epoca',e.target.value)} required disabled={loading} className={epocaRepetida?'input-error':''}>
                                                 <option value="">{t('insc_equipo.selecciona_epoca')}</option>
-                                                {epocasArray.map((e,i)=><option key={i} value={e}>{getEpoca(e)}</option>)}
+                                                {epocasArray.map((e,i)=>{
+                                                    const ocupada=epocasOcupadas.includes(e);
+                                                    return <option key={i} value={e} disabled={ocupada&&e!==miembro.epoca}>{getEpoca(e)}{ocupada?' (ya elegida en el equipo)':''}</option>;
+                                                })}
                                             </select>
+                                            {epocaRepetida&&<small style={{color:'#dc2626',fontSize:'0.85rem',marginTop:'0.25rem',display:'block',fontWeight:'500'}}>⚠️ Otro miembro del equipo ya juega esta época. Elige una distinta.</small>}
                                         </div>
                                         {/* BANDA */}
                                         {miembro.epoca&&<div className="form-group">
                                             <label htmlFor={`banda-${index}`}>{t('insc_equipo.banda_opcional')} <span style={{fontSize:'0.85rem',color:'#666',marginLeft:'0.5rem'}}>({t('insc_equipo.disponible',{count:bandas.length})})</span></label>
                                             <select id={`banda-${index}`} value={miembro.banda} onChange={(e)=>actualizarMiembro(index,'banda',e.target.value)} disabled={loading}>
                                                 <option value="">{t('insc_equipo.selecciona_banda')}</option>
-                                                {bandas.map((b,i)=><option key={i} value={b.nombre}>{getBanda(b.nombre)}</option>)}
+                                                {bandas.map((b)=><option key={`${b.epocaTorneo}|${b.nombre}`} value={b.nombre}>{getBanda(b.nombre)}</option>)}
                                             </select>
                                         </div>}
                                         {/* WARLORD */}
@@ -374,12 +399,23 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                                                             />
                                                         </div>}
                                                     {pfCe&&<div className="punto-item-mini cerdos-legendario"><label htmlFor={`cerdos-${index}`}>🐷 {t('insc_equipo.cerdos_incendiarios')}</label><input type="number" inputMode="decimal" id={`cerdos-${index}`} value={miembro.puntos.cerdos} onChange={(e)=>actualizarPuntos(index,'cerdos',e.target.value)} min="0" max="1" step="1" disabled={loading}/></div>}
+                                                    {pfLeg&&<div className="punto-item-mini"><label htmlFor={`legionarios-${index}`}>{getTropa('legionarios')}</label><input type="number" inputMode="decimal" id={`legionarios-${index}`} value={miembro.puntos.legionarios||0} onChange={(e)=>actualizarPuntos(index,'legionarios',e.target.value)} min="0" max={pMax} step="0.5" disabled={loading}/></div>}
+                                                    {pfSeg&&<div className="punto-item-mini"><label htmlFor={`seguidores-${index}`}>{getTropa('seguidores')}</label><input type="number" inputMode="decimal" id={`seguidores-${index}`} value={miembro.puntos.seguidores||0} onChange={(e)=>actualizarPuntos(index,'seguidores',e.target.value)} min="0" max={pMax} step="0.5" disabled={loading}/></div>}
                                                     {pfE&&<div className="punto-item-mini"><label htmlFor={`elefantes-${index}`}>{getTropa('elefantes')}</label><input type="number" inputMode="decimal" id={`elefantes-${index}`} value={miembro.puntos.elefantes} onChange={(e)=>actualizarPuntos(index,'elefantes',e.target.value)} min="0" max={pMax} step="1" disabled={loading}/></div>}
                                                     {pfC&&<div className="punto-item-mini"><label htmlFor={`carros-${index}`}>{getTropa('carros')}</label><input type="number" inputMode="decimal" id={`carros-${index}`} value={miembro.puntos.carros} onChange={(e)=>actualizarPuntos(index,'carros',e.target.value)} min="0" max={pMax} step="1" disabled={loading}/></div>}
                                                     {pfT&&<div className="punto-item-mini"><label htmlFor={`tambor-${index}`}>{getTropa('tambor')}</label><input type="number" inputMode="decimal" id={`tambor-${index}`} value={miembro.puntos.tambor} onChange={(e)=>actualizarPuntos(index,'tambor',e.target.value)} min="0" max={pMax} step="1" disabled={loading}/></div>}
                                                     {pfCu&&<div className="punto-item-mini"><label htmlFor={`curaids-${index}`}>{getTropa('curaids')}</label><input type="number" inputMode="decimal" id={`curaids-${index}`} value={miembro.puntos.curaids} onChange={(e)=>actualizarPuntos(index,'curaids',e.target.value)} min="0" max={pMax} step="0.5" disabled={loading}/></div>}
                                                     {pfP&&<div className="punto-item-mini"><label htmlFor={`perros-${index}`}>{getTropa('perros')}</label><input type="number" inputMode="decimal" id={`perros-${index}`} value={miembro.puntos.perros} onChange={(e)=>actualizarPuntos(index,'perros',e.target.value)} min="0" max={pMax} step="0.5" disabled={loading}/></div>}
-                                                    {uniEsp.map(u=>{const k=u.valor||u.nombre;return(
+                                                    {uniEsp.map(u=>{const k=u.valor||u.nombre;
+                                                    if(Number(u.puntos)===0) return(
+                                                        <div key={k} className={`punto-item-mini ${u.desbloquedaPorWarlord?'unidad-warlord':''}`}>
+                                                            <label htmlFor={`${k}-${index}`} style={{display:'flex',alignItems:'center',gap:'0.5rem',cursor:'pointer'}}>
+                                                                <input type="checkbox" id={`${k}-${index}`} checked={!!miembro.unidadesGratuitas?.[k]} onChange={(e)=>actualizarUnidadGratuita(index,k,e.target.checked)} disabled={loading} style={{width:'auto'}}/>
+                                                                <span>{u.desbloquedaPorWarlord&&'✨ '}{getTropa(u.nombre) !== u.nombre ? getTropa(u.nombre) : (u.label||u.nombre).trim()}</span>
+                                                            </label>
+                                                            <small style={{fontSize:'0.75rem',color:'#666'}}>🎁 Incluir (gratis, no suma puntos)</small>
+                                                        </div>);
+                                                    return(
                                                         <div key={k} className={`punto-item-mini ${u.desbloquedaPorWarlord?'unidad-warlord':''}`}>
                                                             <label htmlFor={`${k}-${index}`}>{u.desbloquedaPorWarlord&&'✨ '}{getTropa(u.nombre) !== u.nombre ? getTropa(u.nombre) : u.label}
                                                                 <small style={{fontSize:'0.75rem',color:'#666',padding:'0.25rem'}}>({u.puntos} {t('insc_equipo.pts_cada')})</small>

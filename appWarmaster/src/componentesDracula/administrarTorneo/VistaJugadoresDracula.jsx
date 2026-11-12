@@ -6,16 +6,28 @@ import AnadirParticipantesTorneos from '@/componente/vistasAdministrarTorneos/An
 
 import '@/estilos/vistasTorneos/vistaJugadores.css';
 
+// El backend devuelve el texto en "mensaje" (antes en "message")
+const textoRespuesta = (r) => r?.mensaje || r?.message || '';
+
+const normalizarPago = (j) => ({
+    ...j,
+    pagado: j.pagado === 1 || j.pagado === '1' || j.pagado === true || j.pagado === 'pagado' ? 'pagado' : 'pendiente'
+});
+
 function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: propJugadores, onUpdate }) {
     const { torneoId: paramTorneoId } = useParams();
     const torneoId = propTorneoId || paramTorneoId;
-    
-    const [jugadores, setJugadores] = useState(propJugadores || []);
+
+    const [jugadores, setJugadores] = useState((propJugadores || []).map(normalizarPago));
     const [loading, setLoading] = useState(false);
+    const [loadingPagosMasivo, setLoadingPagosMasivo] = useState(false);
     const [loadingPago, setLoadingPago] = useState({});
-    const [loadingReenvio, setLoadingReenvio] = useState(false);
+    const [loadingReenvioTodos, setLoadingReenvioTodos] = useState(false);
+    const [loadingReenvio, setLoadingReenvio] = useState({});
     const [loadingLista, setLoadingLista] = useState({});
     const [mostrarModalAnadir, setMostrarModalAnadir] = useState(false);
+
+    const esPendiente = torneo?.estado === 'pendiente';
 
     useEffect(() => {
         if (!propJugadores) {
@@ -25,25 +37,16 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
 
     useEffect(() => {
         if (propJugadores) {
-            const jugadoresNormalizados = propJugadores.map(j => ({
-                ...j,
-                pagado: j.pagado === 1 || j.pagado === '1' ? 'pagado' : 'pendiente'
-            }));
-            setJugadores(jugadoresNormalizados);
+            setJugadores(propJugadores.map(normalizarPago));
         }
     }, [propJugadores]);
 
     const cargarDatos = async () => {
         try {
             setLoading(true);
-            const { data } = await torneosDraculaApi.obtenerJugadoresTorneo(torneoId);
-            
-            const jugadoresNormalizados = data.map(jugador => ({
-                ...jugador,
-                pagado: jugador.pagado === 1 || jugador.pagado === '1' ? 'pagado' : 'pendiente'
-            }));
-            
-            setJugadores(jugadoresNormalizados);
+            const response = await torneosDraculaApi.obtenerJugadoresTorneo(torneoId);
+            const lista = Array.isArray(response) ? response : (response?.data || []);
+            setJugadores(lista.map(normalizarPago));
         } catch (error) {
             console.error('Error al cargar datos:', error);
         } finally {
@@ -51,55 +54,49 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
         }
     };
 
+    // jugadorId = usuarios.id (jugador_id)
     const verListaPDF = async (jugadorId, nombreJugador) => {
         try {
             setLoadingLista(prev => ({ ...prev, [jugadorId]: true }));
-            
             await torneosDraculaApi.verListaPDFJugador(torneoId, jugadorId);
-            
         } catch (error) {
             console.error('Error al visualizar lista:', error);
-            alert(`❌ Error al abrir la lista de ${nombreJugador}`);
+            alert(`❌ Error al abrir la lista de ${nombreJugador}:\n${error.message}`);
         } finally {
             setLoadingLista(prev => ({ ...prev, [jugadorId]: false }));
         }
     };
 
-    const cambiarEstadoPagoJugador = async (jugadorId, estadoActual) => {
+    // inscripcionId = jugador_torneo_dracula.id
+    const cambiarEstadoPagoJugador = async (inscripcionId, estadoActual) => {
         const nuevoEstado = estadoActual === 'pagado' ? 'pendiente' : 'pagado';
 
-        const confirmar = window.confirm(
-            `¿Cambiar estado de pago a "${nuevoEstado.toUpperCase()}"?`
-        );
-        
-        if (!confirmar) return;
-            
+        if (!window.confirm(`¿Cambiar estado de pago a "${nuevoEstado.toUpperCase()}"?`)) return;
+
         try {
-            setLoadingPago(prev => ({ ...prev, [`jugador-${jugadorId}`]: true }));
-            
-            await torneosDraculaApi.actualizarPagoJugador(torneoId, jugadorId, nuevoEstado);
-            
-            setJugadores(prev => prev.map(j => 
-                j.id === jugadorId 
-                    ? { ...j, pagado: nuevoEstado }
-                    : j
+            setLoadingPago(prev => ({ ...prev, [inscripcionId]: true }));
+
+            await torneosDraculaApi.actualizarPagoJugador(torneoId, inscripcionId, nuevoEstado);
+
+            setJugadores(prev => prev.map(j =>
+                j.id === inscripcionId ? { ...j, pagado: nuevoEstado } : j
             ));
 
             alert(`✅ Estado actualizado a: ${nuevoEstado.toUpperCase()}`);
-            
             if (onUpdate) onUpdate();
-            
+
         } catch (error) {
             console.error('Error:', error);
             alert(`❌ Error: ${error.message}`);
         } finally {
-            setLoadingPago(prev => ({ ...prev, [`jugador-${jugadorId}`]: false }));
+            setLoadingPago(prev => ({ ...prev, [inscripcionId]: false }));
         }
     };
 
-    const eliminarJugador = async (jugadorId) => {
-        if (!window.confirm('¿Eliminar este jugador del torneo?')) return;
-        
+    // jugadorId = usuarios.id (es lo que espera el backend)
+    const eliminarJugador = async (jugadorId, nombre) => {
+        if (!window.confirm(`¿Eliminar a ${nombre} del torneo?`)) return;
+
         try {
             await torneosDraculaApi.eliminarJugadorTorneo(torneoId, jugadorId);
             alert('✅ Jugador eliminado');
@@ -124,109 +121,116 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
             `Usuarios pendientes de registro recibirán invitación.\n\n` +
             `¿Estás seguro de continuar?`
         );
-
         if (!confirmar) return;
 
         try {
-            setLoadingReenvio(true);
+            setLoadingReenvioTodos(true);
 
             const response = await torneosDraculaApi.reenviarInscripcionTodosJugadores(torneoId);
 
-            if (response.success) {
-                const { totales, resultadosPorJugador } = response.data;
-
-                let mensaje = `✅ ${response.message}\n\n`;
-                mensaje += `📊 RESUMEN GENERAL\n`;
-                mensaje += `• Total emails enviados: ${totales.enviados}\n`;
-                mensaje += `• Fallidos: ${totales.fallidos}\n`;
-                mensaje += `• Pendientes de registro: ${totales.pendientesRegistro}\n`;
-                mensaje += `• Registrados: ${totales.registrados}\n\n`;
-
-                mensaje += `📋 DETALLE POR JUGADOR\n`;
-                resultadosPorJugador.forEach(j => {
-                    mensaje += `\n👤 ${j.nombre}:\n`;
-                    mensaje += `  ✅ Enviado: ${j.enviado ? 'Sí' : 'No'}\n`;
-                    mensaje += `  ⚠️ Error: ${j.error || '-'}\n`;
-                });
-
-                alert(mensaje);
+            if (!response?.success) {
+                alert(`❌ No se pudieron reenviar las invitaciones:\n${textoRespuesta(response)}`);
+                return;
             }
+
+            const totales = response.data?.totales || {};
+            const resultadosPorJugador = response.data?.resultadosPorJugador || [];
+
+            let mensaje = `✅ ${textoRespuesta(response)}\n\n`;
+            mensaje += `📊 RESUMEN GENERAL\n`;
+            mensaje += `• Emails enviados: ${totales.enviados ?? 0}\n`;
+            mensaje += `• Fallidos: ${totales.fallidos ?? 0}\n`;
+            mensaje += `• Pendientes de registro: ${totales.pendientesRegistro ?? 0}\n`;
+            mensaje += `• Registrados: ${totales.registrados ?? 0}\n`;
+
+            const fallidos = resultadosPorJugador.filter(j => !j.enviado);
+            if (fallidos.length > 0) {
+                mensaje += `\n⚠️ NO ENVIADOS\n`;
+                fallidos.forEach(j => {
+                    mensaje += `• ${j.nombre || j.jugador || '-'}: ${j.error || 'Error desconocido'}\n`;
+                });
+            }
+
+            alert(mensaje);
         } catch (error) {
             console.error('Error al reenviar invitaciones a todos los jugadores:', error);
             alert(`❌ Error al reenviar invitaciones:\n${error.message}`);
         } finally {
-            setLoadingReenvio(false);
+            setLoadingReenvioTodos(false);
         }
     };
 
+    // jugador.id = jugador_torneo_dracula.id (es lo que espera el backend)
     const reenviarInvitacionIndividual = async (jugador) => {
-        if (!jugador || !jugador.id) {
+        if (!jugador?.id) {
             alert('❌ Error: datos del jugador no disponibles');
             return;
         }
 
-        const confirmar = window.confirm(
-            `¿Reenviar invitación al jugador "${jugador.jugador_nombre} ${jugador.jugador_apellidos}"?\n\n` +
-            `Se enviará un email a su dirección: ${jugador.email || 'No disponible'}`
-        );
-
-        if (!confirmar) return;
+        const nombre = `${jugador.jugador_nombre || ''} ${jugador.jugador_apellidos || ''}`.trim();
+        if (!window.confirm(`¿Reenviar la invitación a "${nombre}"?`)) return;
 
         try {
-            setLoadingReenvio(true);
+            setLoadingReenvio(prev => ({ ...prev, [jugador.id]: true }));
 
             const response = await torneosDraculaApi.reenviarInscripcionJugador(torneoId, jugador.id);
 
-            if (response.success) {
-                alert(`✅ Invitación reenviada correctamente a ${jugador.jugador_nombre} ${jugador.jugador_apellidos}`);
+            if (response?.success) {
+                alert(`✅ Invitación reenviada correctamente a ${nombre}`);
             } else {
-                alert(`❌ No se pudo reenviar la invitación:\n${response.message}`);
+                alert(`❌ No se pudo reenviar la invitación:\n${textoRespuesta(response)}`);
             }
         } catch (error) {
             console.error('Error al reenviar invitación individual:', error);
             alert(`❌ Error al reenviar invitación:\n${error.message}`);
         } finally {
-            setLoadingReenvio(false);
+            setLoadingReenvio(prev => ({ ...prev, [jugador.id]: false }));
         }
     };
 
     const confirmarTodosLosPagos = async () => {
         const jugadoresPendientes = jugadores.filter(j => j.pagado !== 'pagado');
-        
+
         if (jugadoresPendientes.length === 0) {
             alert('✅ Todos los jugadores ya tienen el pago confirmado');
             return;
         }
 
-        const confirmar = window.confirm(
-            `¿Marcar como PAGADO a los ${jugadoresPendientes.length} jugadores pendientes?`
-        );
-        if (!confirmar) return;
+        if (!window.confirm(`¿Marcar como PAGADO a los ${jugadoresPendientes.length} jugadores pendientes?`)) return;
 
         try {
-            setLoading(true);
-            await Promise.all(
+            setLoadingPagosMasivo(true);
+
+            // Se marcan solo los que han ido bien
+            const resultados = await Promise.allSettled(
                 jugadoresPendientes.map(j =>
                     torneosDraculaApi.actualizarPagoJugador(torneoId, j.id, 'pagado')
                 )
             );
-            setJugadores(prev => prev.map(j => ({ ...j, pagado: 'pagado' })));
+
+            const okIds = jugadoresPendientes
+                .filter((_, i) => resultados[i].status === 'fulfilled')
+                .map(j => j.id);
+            const fallidos = jugadoresPendientes.length - okIds.length;
+
+            setJugadores(prev => prev.map(j => okIds.includes(j.id) ? { ...j, pagado: 'pagado' } : j));
             if (onUpdate) onUpdate();
-            alert(`✅ ${jugadoresPendientes.length} pagos confirmados`);
+
+            alert(fallidos === 0
+                ? `✅ ${okIds.length} pagos confirmados`
+                : `⚠️ ${okIds.length} pagos confirmados, ${fallidos} con error`);
         } catch (error) {
             console.error('Error:', error);
             alert(`❌ Error: ${error.message}`);
         } finally {
-            setLoading(false);
+            setLoadingPagosMasivo(false);
         }
     };
 
     if (loading) {
         return (
             <div className="vista-jugadores">
-                <div className="empty-message">
-                    ⏳ Cargando...
-                </div>
+                <div className="empty-message">⏳ Cargando...</div>
             </div>
         );
     }
@@ -235,41 +239,41 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
         <div className="vista-jugadores">
             <div className="header-jugadores-con-boton">
                 <h2>👥 Jugadores Inscritos ({jugadores.length})</h2>
-                {torneo?.estado === 'pendiente' && (
+
+                {esPendiente && (
+                    <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
+                        ➕ Invitar Jugador
+                    </button>
+                )}
+
+                {esPendiente && (
                     <>
-                        <button 
-                            className="btn-primary"
-                            onClick={() => setMostrarModalAnadir(true)}
-                        >
-                            ➕ Invitar Jugador
-                        </button>
-                        <button 
+                        <button
                             className="btn-secondary-small"
                             onClick={reenviarInvitacionTodosJugadores}
-                            disabled={loadingReenvio}
+                            disabled={loadingReenvioTodos}
                         >
-                            {loadingReenvio ? '⏳ Enviando...' : '📧 Reenviar Invitaciones'}
+                            {loadingReenvioTodos ? '⏳ Enviando...' : '📧 Reenviar Invitaciones'}
                         </button>
-                        <button 
+                        <button
                             className="btn-secondary-small"
                             onClick={confirmarTodosLosPagos}
-                            disabled={loading}
+                            disabled={loadingPagosMasivo}
                         >
-                            {loading ? '⏳ Procesando...' : '💰 Confirmar Todos los Pagos'}
+                            {loadingPagosMasivo ? '⏳ Procesando...' : '💰 Confirmar Todos los Pagos'}
                         </button>
                     </>
                 )}
             </div>
-           
+
             {jugadores.length === 0 ? (
                 <div className="empty-message">
                     <p>📭 No hay jugadores inscritos todavía</p>
-                    <button 
-                        className="btn-primary"
-                        onClick={() => setMostrarModalAnadir(true)}
-                    >
-                        ➕ Invitar Primer Jugador
-                    </button>
+                    {esPendiente && (
+                        <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
+                            ➕ Invitar Primer Jugador
+                        </button>
+                    )}
                 </div>
             ) : (
                 <div className="tabla-jugadores-container">
@@ -284,22 +288,23 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
                                 <th>Banda</th>
                                 <th>Lista</th>
                                 <th>Pago</th>
-                                {torneo?.estado === 'pendiente' && <th>Acciones</th>}
+                                {esPendiente && <th>Acciones</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {jugadores.map((jugador, index) => {
+                                const nombre = `${jugador.jugador_nombre || ''} ${jugador.jugador_apellidos || ''}`.trim();
                                 const isPagado = jugador.pagado === 'pagado';
-                                const isLoadingPago = loadingPago[`jugador-${jugador.id}`];
-                                const tieneLista = jugador.lista_ejercito && jugador.lista_nombre; 
-                                const isLoadingListaPDF = loadingLista[jugador.jugador_id]
+                                const isLoadingPago = loadingPago[jugador.id];
+                                const isLoadingReenvio = loadingReenvio[jugador.id];
+                                // El backend ya no manda el PDF, solo si lo tiene
+                                const tieneLista = Number(jugador.tiene_lista ?? jugador.lista_ejercito) === 1 || jugador.tiene_lista === true;
+                                const isLoadingListaPDF = loadingLista[jugador.jugador_id];
 
                                 return (
                                     <tr key={jugador.id}>
                                         <td>{index + 1}</td>
-                                        <td className="nombre-jugador-completo">
-                                            {jugador.jugador_nombre} {jugador.jugador_apellidos}
-                                        </td>
+                                        <td className="nombre-jugador-completo">{nombre}</td>
                                         <td>{jugador.nombre_alias || '-'}</td>
                                         <td>{jugador.club || '-'}</td>
                                         <td>{jugador.nombre_banda || '-'}</td>
@@ -307,19 +312,15 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
                                         <td>
                                             {tieneLista ? (
                                                 <div className="lista-actions">
-                                                    <span 
-                                                        className="badge-tiene-lista" 
+                                                    <span
+                                                        className="badge-tiene-lista"
                                                         title={jugador.lista_nombre || 'PDF cargado'}
                                                     >
                                                         ✅ PDF {jugador.lista_tamaño ? `(${(jugador.lista_tamaño / 1024).toFixed(0)} KB)` : ''}
                                                     </span>
-                                                    {/* ✅ BOTÓN NUEVO PARA VER PDF */}
                                                     <button
                                                         className="btn-ver-lista"
-                                                        onClick={() => verListaPDF(
-                                                            jugador.jugador_id, 
-                                                            `${jugador.jugador_nombre} ${jugador.jugador_apellidos}`
-                                                        )}
+                                                        onClick={() => verListaPDF(jugador.jugador_id, nombre)}
                                                         disabled={isLoadingListaPDF}
                                                         title="Ver lista en el navegador"
                                                     >
@@ -327,8 +328,8 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
                                                     </button>
                                                 </div>
                                             ) : (
-                                                    <span className="badge-sin-lista">❌ Sin lista</span>
-                                                )}
+                                                <span className="badge-sin-lista">❌ Sin lista</span>
+                                            )}
                                         </td>
                                         <td>
                                             <button
@@ -340,20 +341,21 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
                                                 {isLoadingPago ? '⏳' : (isPagado ? '✅ Pagado' : '⏰ Pendiente')}
                                             </button>
                                         </td>
-                                        {torneo?.estado === 'pendiente' && (
+                                        {esPendiente && (
                                             <td>
-                                                <button 
+                                                <button
                                                     className="btn-secondary-small"
                                                     onClick={() => reenviarInvitacionIndividual(jugador)}
-                                                    disabled={loadingReenvio}
+                                                    disabled={isLoadingReenvio || loadingReenvioTodos}
                                                     title="Reenviar invitación al jugador"
                                                     style={{ marginRight: '5px' }}
                                                 >
-                                                    {loadingReenvio ? '⏳' : '📧'}
+                                                    {isLoadingReenvio ? '⏳' : '📧'}
                                                 </button>
                                                 <button
-                                                    onClick={() => eliminarJugador(jugador.jugador_id)}
+                                                    onClick={() => eliminarJugador(jugador.jugador_id, nombre)}
                                                     className="btn-danger-small"
+                                                    title="Eliminar del torneo"
                                                 >
                                                     🗑️
                                                 </button>
@@ -384,6 +386,7 @@ function VistaJugadoresDracula({ torneoId: propTorneoId, torneo, jugadores: prop
                     </div>
                 </div>
             )}
+
         </div>
     );
 }

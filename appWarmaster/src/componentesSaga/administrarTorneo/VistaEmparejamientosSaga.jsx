@@ -24,7 +24,6 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
     const [jugadores, setJugadores] = useState([]);
     const [equipos, setEquipos] = useState([]);
     const [emparejamientos, setEmparejamientos] = useState([]);
-    const [partidasGuardadas, setPartidasGuardadas] = useState([]);
     const [todasLasPartidas, setTodasLasPartidas] = useState([]);
     const [rondasExpandidas, setRondasExpandidas] = useState({});
     const [loading, setLoading] = useState(true);
@@ -41,8 +40,42 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
     const [modoEdicion,          setModoEdicion]          = useState(false);
     const [emparejamientoEditando, setEmparejamientoEditando] = useState(null);
     const [modalEdicionAbierto,  setModalEdicionAbierto]  = useState(false);
+    // Jugadores con sus puntos de clasificación (se rellena al generar emparejamientos)
+    const [participantesConPuntos, setParticipantesConPuntos] = useState([]);
 
     const esTorneoEquipos = () => torneo?.tipo_torneo === 'Por equipos';
+
+    // ── Datos de cada jugador para saber quién es quién al editar emparejamientos ──
+    const nombreCompleto = (j) => {
+        if (!j) return '';
+        const n = [j.jugador_nombre || j.nombre, j.jugador_apellidos || j.apellidos].filter(Boolean).join(' ');
+        return j.nombre_alias ? `${n} "${j.nombre_alias}"` : n;
+    };
+    // Busca el jugador completo (inscripción + puntos) por su id de inscripción
+    const datosJugador = (j) => {
+        if (!j) return null;
+        const id = Number(j.id ?? j.jugador1_id);
+        const conPuntos = participantesConPuntos.find(p => Number(p.id) === id);
+        const inscrito  = jugadores.find(p => Number(p.id) === id);
+        return { ...inscrito, ...conPuntos, ...j };
+    };
+    const describirJugador = (j) => {
+        if (!j) return [];
+        const d = [];
+        if (j.club)    d.push(`🏠 ${j.club}`);
+        if (j.epoca)   d.push(`📅 ${getEpoca(j.epoca)}`);
+        if (j.faccion) d.push(`⚔️ ${getBanda(j.faccion)}`);
+        return d;
+    };
+    // Miembro de un equipo por su id de inscripción (para mostrar su banda)
+    const buscarMiembroEquipo = (id) => {
+        if (id == null) return null;
+        for (const eq of equipos) {
+            const m = (eq.jugadores || eq.miembros || []).find(x => Number(x.id) === Number(id));
+            if (m) return m;
+        }
+        return null;
+    };
 
     useEffect(() => {
         const token = localStorage.getItem('token');
@@ -74,6 +107,12 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
 
     useEffect(() => { if (torneoId) cargarDatos(); }, [torneoId]);
 
+    // Cuando se confirma que es organizador, recargar con las rutas de organizador
+    useEffect(() => {
+        if (esOrganizador && torneo?.id) cargarTodasLasPartidas(torneo.id, torneo, true);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [esOrganizador, torneo?.id]);
+
     useEffect(() => {
         if (usuarioActual && (jugadores.length > 0 || equipos.length > 0))
             setEsParticipante(verificarEsParticipante());
@@ -92,8 +131,9 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                 try { const r = await torneosSagaApi.obtenerJugadoresTorneo(torneoId); const d = r.data || r || []; setJugadores(Array.isArray(d) ? d : []); }
                 catch { setJugadores([]); }
             }
-            await cargarTodasLasPartidas(dataTorneo.id);
-            if (dataTorneo.ronda_actual) await cargarPartidasRonda(dataTorneo.id, dataTorneo.ronda_actual);
+            // Una sola carga con todas las rondas; la ronda actual se saca de aquí.
+            // Se pasa dataTorneo porque el estado "torneo" aún no está actualizado en este punto
+            await cargarTodasLasPartidas(dataTorneo.id, dataTorneo);
         } catch (err) {
             console.error('Error al cargar datos:', err);
             setError(t('comun.error_datos'));
@@ -112,19 +152,21 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
         return false;
     };
 
-    const cargarTodasLasPartidas = async (tId = torneoId) => {
+    const cargarTodasLasPartidas = async (tId = torneoId, datosTorneo = torneo, comoOrganizador = esOrganizador) => {
         try {
+            setCargandoPartidas(true);
             let allPartidas = [];
-            const rondasMax = torneo?.rondas_max || 5;
+            const rondasMax = datosTorneo?.rondas_max || 5;
+            const porEquipos = datosTorneo?.tipo_torneo === 'Por equipos';
             for (let r = 1; r <= rondasMax; r++) {
                 try {
                     let roundResponse;
-                    if (esOrganizador) {
-                        roundResponse = esTorneoEquipos()
+                    if (comoOrganizador) {
+                        roundResponse = porEquipos
                             ? await torneosSagaApi.obtenerEmparejamientosEquipos(tId, r)
                             : await torneosSagaApi.obtenerEmparejamientosIndividuales(tId, r);
                     } else {
-                        roundResponse = esTorneoEquipos()
+                        roundResponse = porEquipos
                             ? await torneosSagaApi.obtenerEmparejamientosEquiposPublico(tId, r)
                             : await torneosSagaApi.obtenerEmparejamientosIndividualesPublico(tId, r);
                     }
@@ -133,29 +175,23 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                 } catch (err) { console.error(`⚠️ ${t('vista_emp.error_ronda')} ${r}:`, err.message); }
             }
             setTodasLasPartidas(allPartidas);
-        } catch  { setTodasLasPartidas([]); }
+        } catch { setTodasLasPartidas([]); }
+        finally { setCargandoPartidas(false); }
     };
 
-    const cargarPartidasRonda = async (tId = torneoId, ronda = torneo?.ronda_actual) => {
-        try {
-            setCargandoPartidas(true);
-            let response;
-            if (esOrganizador) {
-                response = esTorneoEquipos()
-                    ? await torneosSagaApi.obtenerEmparejamientosEquipos(tId, ronda)
-                    : await torneosSagaApi.obtenerEmparejamientosIndividuales(tId, ronda);
-            } else {
-                response = esTorneoEquipos()
-                    ? await torneosSagaApi.obtenerEmparejamientosEquiposPublico(tId, ronda)
-                    : await torneosSagaApi.obtenerEmparejamientosIndividualesPublico(tId, ronda);
-            }
-            const partidas = response?.data || response || [];
-            setPartidasGuardadas(Array.isArray(partidas) ? partidas : []);
-        } catch (err) {
-            console.warn(`${t('vista_emp.error_emparejamientos')} ${ronda}:`, err.message);
-            setPartidasGuardadas([]);
-        } finally { setCargandoPartidas(false); }
+    // Se mantiene el nombre para no tocar el resto del componente:
+    // la ronda actual ya se obtiene de todasLasPartidas
+    const cargarPartidasRonda = async () => {
+        await cargarTodasLasPartidas();
     };
+
+    // Ronda actual: la del torneo o, si es mayor, la última que tenga partidas
+    // (así un torneo finalizado siempre muestra su última ronda)
+    const ultimaRondaConPartidas = todasLasPartidas.reduce((max, p) => Math.max(max, Number(p.ronda) || 0), 0);
+    const rondaActual = Math.max(Number(torneo?.ronda_actual) || 0, ultimaRondaConPartidas);
+
+    // Partidas de la ronda actual (derivadas de todas las partidas)
+    const partidasGuardadas = todasLasPartidas.filter(p => Number(p.ronda) === rondaActual);
 
     const partidasPorRonda = () => {
         const grupos = {};
@@ -186,6 +222,7 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                 });
             }
             const nuevosEmparejamientos = await generarEmparejamientos(torneoId, torneo.ronda_actual || 1, esEquipos ? 'Por equipos' : 'individual', participantes);
+            setParticipantesConPuntos(participantes);
             setEmparejamientos(Array.isArray(nuevosEmparejamientos) ? nuevosEmparejamientos : []);
             alert(`✅ ${nuevosEmparejamientos.length} ${t('vista_emp.emp_correctos')}`);
         } catch (error) {
@@ -226,12 +263,6 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
             let mesaCounter = 1;
             const esEquipos = esTorneoEquipos();
 
-            console.log('🔍 IDs que van a la DB:', emparejamientos.map(e => ({
-                j1: e.jugador1_id,
-                j2: e.jugador2_id,
-                partidas: e.partidas?.map(p => ({ j1: p.jugador1_id, j2: p.jugador2_id }))
-            })));
-
             emparejamientos.forEach(emp => {
                 if (emp.partidas && Array.isArray(emp.partidas)) {
                     emp.partidas.forEach(partida => {
@@ -261,6 +292,22 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
     const generarSiguienteRonda = async () => {
         try {
             if (!todasLasPartidasCompletas()) { alert(`⚠️ ${t('vista_emp.completar_todas_partidas')}`); return; }
+
+            // La clasificación solo suma las partidas confirmadas: sin esto la siguiente ronda se empareja mal
+            const sinConfirmar = partidasGuardadas.filter(p => !Number(p.resultado_confirmado));
+            if (sinConfirmar.length > 0) {
+                const mesas = sinConfirmar
+                    .map(p => `• ${t('vista_emp.mesa', { defaultValue: 'Mesa' })} ${p.mesa ?? '-'}`)
+                    .join('\n');
+                alert(
+                    `⚠️ ${t('vista_emp.confirmar_todas_partidas', {
+                        n: sinConfirmar.length,
+                        defaultValue: 'Hay {{n}} partida(s) sin confirmar. Confírmalas todas (también los BYE) antes de generar la siguiente ronda.'
+                    })}\n\n${mesas}`
+                );
+                return;
+            }
+
             if (torneo.ronda_actual >= torneo.rondas_max) { alert(`⚠️ ${t('vista_emp.ronda_maxima')}`); return; }
             if (!window.confirm(`${t('vista_emp.generar_siguiente_ronda')} ${torneo.ronda_actual + 1}?\n\n${t('vista_emp.afirmar_emp')}`)) return;
             await torneosSagaApi.actualizarTorneo(torneo.id, { ronda_actual: torneo.ronda_actual + 1 });
@@ -273,21 +320,32 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
         return partidasGuardadas.every(p => p.resultado_ps && p.resultado_ps !== 'pendiente' && p.resultado_ps !== null);
     };
 
+
+    // ¿El usuario conectado juega esta partida?
+    // (jugadorN_usuario_id = id de usuario; jugadorN_id = id de inscripción)
+    const esJugadorDeLaPartida = (partida) => {
+        if (!usuarioActual?.id || !partida) return false;
+        const yo = Number(usuarioActual.id);
+        const inscritos = [
+            ...(jugadores || []),
+            ...((typeof equipos !== 'undefined' && equipos) || []).flatMap(eq => eq.jugadores || eq.miembros || [])
+        ];
+        return [1, 2, 3, 4].some(n => {
+            const usuario = partida[`jugador${n}_usuario_id`];
+            if (usuario !== null && usuario !== undefined) return Number(usuario) === yo;
+            const inscripcion = partida[`jugador${n}_id`];
+            if (inscripcion === null || inscripcion === undefined) return false;
+            const inscrito = inscritos.find(j => Number(j.id) === Number(inscripcion));
+            return !!inscrito && Number(inscrito.jugador_id) === yo;
+        });
+    };
+
     const puedeEditarEstaPartida = (partida) => {
         if (torneo?.estado !== 'en_curso') return false;
         if (partida.resultado_confirmado && !esOrganizador) return false;
         if (esOrganizador) return true;
-        if (!esParticipante || !usuarioActual) return false;
-        if (esTorneoEquipos()) {
-            const eq1 = equipos.find(eq => eq.id === partida.equipo1_id || eq.equipo_id === partida.equipo1_id);
-            const eq2 = equipos.find(eq => eq.id === partida.equipo2_id || eq.equipo_id === partida.equipo2_id);
-            return (eq1 && eq1.jugadores?.some(j => j.jugador_id === usuarioActual.id)) ||
-                   (eq2 && eq2.jugadores?.some(j => j.jugador_id === usuarioActual.id));
-        } else {
-            const j1 = jugadores.find(j => j.id === partida.jugador1_id);
-            const j2 = jugadores.find(j => j.id === partida.jugador2_id);
-            return (j1 && j1.jugador_id === usuarioActual.id) || (j2 && j2.jugador_id === usuarioActual.id);
-        }
+        // Solo los dos jugadores de esa partida (en equipos, no el resto del equipo)
+        return esJugadorDeLaPartida(partida);
     };
 
     const handleAsignarEscenario = (epoca, escenario) => setAsignacionesEscenarios(prev => ({ ...prev, [epoca]: escenario }));
@@ -334,8 +392,9 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
             empActualizado = { ...empActual, ...nuevosDatos, equipo1_nombre: eq1?.nombre_equipo || empActual.equipo1_nombre, equipo2_nombre: eq2?.nombre_equipo || null, partidas: nuevasPartidas };
         } else {
             const getNombre = (j) => j.jugador_nombre || j.nombre;
-            const j1 = jugadores.find(j => j.id === nuevosDatos.jugador1_id);
-            const j2 = nuevosDatos.jugador2_id ? jugadores.find(j => j.id === nuevosDatos.jugador2_id) : null;
+            const listaJug = participantesConPuntos.length > 0 ? participantesConPuntos : jugadores;
+            const j1 = listaJug.find(j => Number(j.id) === Number(nuevosDatos.jugador1_id));
+            const j2 = nuevosDatos.jugador2_id ? listaJug.find(j => Number(j.id) === Number(nuevosDatos.jugador2_id)) : null;
             empActualizado = { ...empActual, ...nuevosDatos, jugador1_nombre: j1 ? getNombre(j1) : empActual.jugador1_nombre, jugador2_nombre: j2 ? getNombre(j2) : null, jugador1: j1 ? { ...empActual.jugador1, ...j1, nombre: getNombre(j1), jugador_nombre: getNombre(j1) } : empActual.jugador1, jugador2: j2 ? { ...empActual.jugador2, ...j2, nombre: getNombre(j2), jugador_nombre: getNombre(j2) } : null };
         }
         nuevosEmp[emparejamientoEditando.index] = empActualizado;
@@ -439,7 +498,7 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
 
         try {
             setGuardando(true);
-            const partidas = partidasGuardadas.length > 0 ? partidasGuardadas : todasLasPartidas.filter(p => p.ronda === torneo.ronda_actual);
+            const partidas = partidasGuardadas;
 
             if (partidas.length === 0) {
                 alert(`⚠️ ${t('vista_emp.no_partidas_eliminar')}`);
@@ -453,7 +512,6 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
             );
 
             alert(`✅ ${t('vista_emp.partidas_eliminadas', { n: partidas.length })}`);
-            setPartidasGuardadas([]);
             setEmparejamientos([]);
             await cargarTodasLasPartidas();
         } catch (err) {
@@ -513,6 +571,7 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                 <div className={`mesa-numero ${estaConfirmado ? 'confirmado' : 'pendiente'} ${esOrganizador && esRondaActual ? 'con-margen' : ''}`}>
                     {t('vista_emp.mesa')} {partida.mesa || index + 1}
                     {esBye(partida) ? ' ⭐ BYE' : ''}
+                    {esJugadorDeLaPartida(partida) && <span style={{ marginLeft: '0.5rem' }}>⭐ {t('vista_emp.tu_partida', { defaultValue: 'Tu partida' })}</span>}
                     {partida.epoca && ` - 📅 ${getEpoca(partida.epoca)}`}
                     {partida.nombre_partida && <div className="escenario-partida">📋 {getEscenario(partida.nombre_partida)}</div>}
                 </div>
@@ -524,10 +583,10 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                         {partida.jugador1?.faccion && 
                         <div className="faccion">⚔️ {getBanda(partida.jugador1.faccion)}</div>}
                         <div className="stats">
-                            ${t('vista_clasificacion.pv')}: {parseFloat(partida.puntos_victoria_j1 || 0).toFixed(1)} | 
-                            ${t('vista_clasificacion.puntos_partida')}: {parseFloat(partida.puntos_partida_j1 || 0).toFixed(1)} |
-                            ${t('vista_clasificacion.pm')}: {parseFloat(partida.puntos_masacre_j1 || 0).toFixed(1)} |
-                            ${t('vista_clasificacion.pt')}: {parseFloat(partida.puntos_torneo_j1 || 0).toFixed(1)} 
+                            {t('vista_clasificacion.pv')}: {parseFloat(partida.puntos_victoria_j1 || 0).toFixed(1)} | 
+                            {t('vista_clasificacion.puntos_partida')}: {parseFloat(partida.puntos_partida_j1 || 0).toFixed(1)} |
+                            {t('vista_clasificacion.pm')}: {parseFloat(partida.puntos_masacre_j1 || 0).toFixed(1)} |
+                            {t('vista_clasificacion.pt')}: {parseFloat(partida.puntos_torneo_j1 || 0).toFixed(1)} 
                         </div>
                     </div>
                     <div className="vs">VS</div>
@@ -538,10 +597,10 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                             {partida.jugador2?.faccion && 
                             <div className="faccion">⚔️ {getBanda(partida.jugador2.faccion)}</div>}
                             <div className="stats">
-                                ${t('vista_clasificacion.pv')}: {parseFloat(partida.puntos_victoria_j2 || 0).toFixed(1)} | 
-                                ${t('vista_clasificacion.puntos_partida')}: {parseFloat(partida.puntos_partida_j2 || 0).toFixed(1)} |
-                                ${t('vista_clasificacion.pm')}: {parseFloat(partida.puntos_masacre_j2 || 0).toFixed(1)} |
-                                ${t('vista_clasificacion.pt')}: {parseFloat(partida.puntos_torneo_j2 || 0).toFixed(1)}
+                                {t('vista_clasificacion.pv')}: {parseFloat(partida.puntos_victoria_j2 || 0).toFixed(1)} | 
+                                {t('vista_clasificacion.puntos_partida')}: {parseFloat(partida.puntos_partida_j2 || 0).toFixed(1)} |
+                                {t('vista_clasificacion.pm')}: {parseFloat(partida.puntos_masacre_j2 || 0).toFixed(1)} |
+                                {t('vista_clasificacion.pt')}: {parseFloat(partida.puntos_torneo_j2 || 0).toFixed(1)}
                             </div>
                         </div>
                     ) : (
@@ -590,7 +649,7 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
     );
 
     const grupos = partidasPorRonda();
-    const rondasAnteriores = Object.keys(grupos).filter(r => parseInt(r) < torneo.ronda_actual).sort((a, b) => b - a);
+    const rondasAnteriores = Object.keys(grupos).filter(r => parseInt(r) < rondaActual).sort((a, b) => b - a);
     const minParticipantes = esTorneoEquipos() ? equipos.length : jugadores.length;
 
     return (
@@ -637,7 +696,7 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                 <div>
                     <div>
                         <h2>🎲 {esTorneoEquipos() ? t('vista_emp.titulo_equipos') : t('vista_emp.titulo_individuales')}</h2>
-                        <p>{t('vista_emp.ronda_de', { actual: torneo.ronda_actual, max: torneo.rondas_max })}</p>
+                        <p>{t('vista_emp.ronda_de', { actual: rondaActual || torneo.ronda_actual, max: torneo.rondas_max })}</p>
                         {(torneo.estado === 'en_curso' || torneo.estado === 'finalizado') && (
                             esTorneoEquipos() ? (() => {
                                 const rondas = [torneo.partida_ronda_1, torneo.partida_ronda_2, torneo.partida_ronda_3, torneo.partida_ronda_4, torneo.partida_ronda_5].filter(Boolean);
@@ -645,7 +704,7 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                                     ? <p>📋 {t('vista_emp.escenarios_label')}: {rondas.map(r => getEscenario(r)).join(' / ')}</p>
                                     : <p>⚠️ {t('vista_emp.sin_escenarios')}</p>;
                             })() : (
-                                torneo[`partida_ronda_${torneo.ronda_actual}`] && <p>📋 {getEscenario(torneo[`partida_ronda_${torneo.ronda_actual}`])}</p>
+                                torneo[`partida_ronda_${rondaActual}`] && <p>📋 {getEscenario(torneo[`partida_ronda_${rondaActual}`])}</p>
                             )
                         )}
                         {torneo.estado === 'pendiente' && <p>⏳ {t('vista_emp.escenarios_pendientes')}</p>}
@@ -785,8 +844,10 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                                                                                 <div>
                                                                                     <span className="jugadores-partida">
                                                                                         {partida.jugador1_nombre}{partida.jugador1_alias && ` "${partida.jugador1_alias}"`}
+                                                                                        {buscarMiembroEquipo(partida.jugador1_id)?.faccion && <small> (⚔️ {getBanda(buscarMiembroEquipo(partida.jugador1_id).faccion)})</small>}
                                                                                         <strong> vs </strong>
                                                                                         {partida.jugador2_nombre || '⭐ BYE'}{partida.jugador2_alias && ` "${partida.jugador2_alias}"`}
+                                                                                        {buscarMiembroEquipo(partida.jugador2_id)?.faccion && <small> (⚔️ {getBanda(buscarMiembroEquipo(partida.jugador2_id).faccion)})</small>}
                                                                                     </span>
                                                                                 </div>
                                                                             </div>
@@ -797,10 +858,17 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                                                         </div>
                                                     );
                                                 }
-                                                const j1n = emp.jugador1?.nombre || emp.jugador1?.jugador_nombre;
-                                                const j1a = emp.jugador1?.nombre_alias;
-                                                const j2n = emp.jugador2 ? (emp.jugador2?.nombre || emp.jugador2?.jugador_nombre) : null;
-                                                const j2a = emp.jugador2?.nombre_alias;
+                                                const j1 = datosJugador(emp.jugador1 || (emp.jugador1_id ? { id: emp.jugador1_id } : null));
+                                                const j2 = emp.es_bye ? null : datosJugador(emp.jugador2 || (emp.jugador2_id ? { id: emp.jugador2_id } : null));
+                                                const escenarioRonda = torneo?.[`partida_ronda_${torneo?.ronda_actual}`];
+                                                const FichaPreview = ({ jugador }) => (
+                                                    <div className="jugador">
+                                                        <div className="nombre">{nombreCompleto(jugador)}</div>
+                                                        {jugador?.club    && <div className="equipo">🏠 {jugador.club}</div>}
+                                                        {jugador?.epoca   && <div className="faccion">📅 {getEpoca(jugador.epoca)}</div>}
+                                                        {jugador?.faccion && <div className="faccion">⚔️ {getBanda(jugador.faccion)}</div>}
+                                                    </div>
+                                                );
                                                 return (
                                                     <div key={index} className="emparejamiento-card">
                                                         {modoEdicion && (
@@ -811,11 +879,16 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
                                                         )}
                                                         <div className="mesa-numero preview">
                                                             {t('vista_emp.mesa')} {emp.mesa || index + 1} {emp.es_bye === 1 && ' ⭐ BYE'}
+                                                            {escenarioRonda && <div className="escenario-partida">📋 {getEscenario(escenarioRonda)}</div>}
                                                         </div>
                                                         <div className="enfrentamiento">
-                                                            <div className="jugador"><div className="nombre">{j1n}{j1a && ` "${j1a}"`}</div></div>
+                                                            <FichaPreview jugador={j1} />
                                                             <div className="vs">VS</div>
-                                                            <div className="jugador"><div className="nombre">{emp.es_bye ? '⭐ BYE' : <>{j2n}{j2a && ` "${j2a}"`}</>}</div></div>
+                                                            {emp.es_bye || !j2 ? (
+                                                                <div className="jugador bye"><div>⭐ BYE</div><div>{t('vista_emp.victoria_automatica')}</div></div>
+                                                            ) : (
+                                                                <FichaPreview jugador={j2} />
+                                                            )}
                                                         </div>
                                                     </div>
                                                 );
@@ -875,7 +948,8 @@ function VistaEmparejamientosSaga({ torneoId: propTorneoId, esVistaPublica = fal
             {modalEdicionAbierto && emparejamientoEditando && (
                 <ModalEdicionEmparejamientos 
                     emparejamiento={emparejamientoEditando} 
-                    jugadores={jugadores} 
+                    jugadores={participantesConPuntos.length > 0 ? participantesConPuntos : jugadores} 
+                    describirJugador={describirJugador}
                     equipos={equipos}
                     esTorneoEquipos={esTorneoEquipos()}
                     onClose={() => { 

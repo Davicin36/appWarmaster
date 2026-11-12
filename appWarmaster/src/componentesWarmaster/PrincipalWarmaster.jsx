@@ -13,7 +13,14 @@ function PrincipalWarmaster({ onOpenLogin }) {
     const navigate = useNavigate();
     const { isAuthenticated, user} = useAuth();
 
-    const userId = user?.id || null;
+    const userId = user?.id ?? user?.userId ?? null;
+
+    // Creador o coorganizador (es_coorganizador lo calcula el backend con el token)
+    const esOrganizadorTorneo = (torneo) =>
+        isAuthenticated && (
+            (userId !== null && Number(torneo.created_by) === Number(userId)) ||
+            Number(torneo.es_coorganizador) === 1
+        );
     const [torneosWarmaster, setTorneosWarmaster] = useState([])
 
     const [loading, setLoading] = useState(true);
@@ -24,15 +31,6 @@ function PrincipalWarmaster({ onOpenLogin }) {
         try {
             setLoading(true);
             setError('');
-
-           const token = localStorage.getItem('token');
-            const headers = {
-                'Content-Type': 'application/json'
-            };
-            
-            if (token) {
-                headers['Authorization'] = `Bearer ${token}`;
-            }
 
             const data = await torneosWarmasterApi.obtenerTorneos()
             
@@ -52,9 +50,10 @@ function PrincipalWarmaster({ onOpenLogin }) {
     };
 
 
+    // Se recarga al iniciar/cerrar sesión para que es_coorganizador e inscripción vengan del usuario actual
     useEffect(() => {
         obtenerTorneosWarmaster();
-    }, []);
+    }, [isAuthenticated, userId]);
 
     const formatearFecha = (fecha) => {
         if (!fecha) return 'N/A';
@@ -152,7 +151,7 @@ function PrincipalWarmaster({ onOpenLogin }) {
                                         </td>
                                         <td data-label="Estado">{torneo.estado}</td>
                                         <td className="acciones-cell">
-                                            {torneo.created_by === userId || torneo.es_coorganizador && (
+                                            {esOrganizadorTorneo(torneo) && (
                                                 <button 
                                                     className="btn-administrar"
                                                     onClick={() => navigate(`/administrarTorneo/${torneo.id}`)}
@@ -163,16 +162,16 @@ function PrincipalWarmaster({ onOpenLogin }) {
                                             
                                             {torneo.estado === 'pendiente' && (
                                                 <button 
-                                                    className={torneo.usuario_inscrito ? "btn-inscrito" : "btn-apuntarse"}
+                                                    className={Number(torneo.usuario_inscrito) === 1 ? "btn-inscrito" : "btn-apuntarse"}
                                                     onClick={() => {
-                                                        if (torneo.usuario_inscrito) {
+                                                        if (Number(torneo.usuario_inscrito) === 1) {
                                                             navigate(`/torneosWarmaster/${torneo.id}/editar-inscripcion`);
                                                         } else {
                                                             apuntarseATorneo(torneo.id);
                                                         }
                                                     }}
                                                 >
-                                                    {torneo.usuario_inscrito ? '✏️ Administrar Inscripción' : '✅ Inscribirse'}
+                                                    {Number(torneo.usuario_inscrito) === 1 ? '✏️ Administrar Inscripción' : '✅ Inscribirse'}
                                                 </button>
                                             )}
 

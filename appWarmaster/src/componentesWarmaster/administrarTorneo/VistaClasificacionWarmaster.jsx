@@ -46,14 +46,12 @@ function VistaClasificacionWarmaster({ torneoId: propTorneoId }) {
                 dataClasificacion = response.data;
             }
             
-            const clasificacionOrdenada = dataClasificacion.sort((a, b) => {
-                if (b.puntos_victoria_totales !== a.puntos_victoria_totales) {
-                    return b.puntos_victoria_totales - a.puntos_victoria_totales;
-                }
-                if (b.puntos_masacre_totales !== a.puntos_masacre_totales) {
-                    return b.puntos_masacre_totales - a.puntos_masacre_totales;
-                }
-            });
+            // MySQL puede devolver los DECIMAL como texto → comparar como números
+            const n = (v) => Number(v) || 0;
+            const clasificacionOrdenada = [...dataClasificacion].sort((a, b) =>
+                n(b.puntos_victoria_totales) - n(a.puntos_victoria_totales) ||
+                n(b.puntos_masacre_totales) - n(a.puntos_masacre_totales)
+            );
             
             setClasificacionIndividual(clasificacionOrdenada);
             
@@ -79,7 +77,7 @@ function VistaClasificacionWarmaster({ torneoId: propTorneoId }) {
                     <th>Pos</th>
                     <th>Jugador</th>
                     <th>Club</th>
-                    <th>Ejercito</th>
+                    <th>Ejército</th>
                     <th>PJ</th>
                     <th>PG</th>
                     <th>PE</th>
@@ -103,7 +101,7 @@ function VistaClasificacionWarmaster({ torneoId: propTorneoId }) {
                             {jugador.jugador_apellidos && ` ${jugador.jugador_apellidos}`}
                         </td>
                         <td>{jugador.club || '-'}</td>
-                        <td>{jugador.ejercito}</td>
+                        <td>{jugador.ejercito || '-'}</td>
                         <td>{jugador.partidas_jugadas || 0}</td>
                          <td>{jugador.partidas_ganadas || 0}</td>
                         <td>{jugador.partidas_empatadas || 0}</td>

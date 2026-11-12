@@ -16,7 +16,6 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
     const [torneo, setTorneo] = useState(null);
     const [jugadores, setJugadores] = useState([]);
     const [emparejamientos, setEmparejamientos] = useState([]);
-    const [partidasGuardadas, setPartidasGuardadas] = useState([]);
     const [todasLasPartidas, setTodasLasPartidas] = useState([]);
     const [rondasExpandidas, setRondasExpandidas] = useState({});
     
@@ -56,8 +55,8 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
 
     useEffect(() => {
         if (torneo?.created_by && usuarioActual?.id) {
-            const esCreador = torneo.created_by === usuarioActual.id
-            const esOrgAnadido = torneo.es_organiador === 1
+            const esCreador = Number(torneo.created_by) === Number(usuarioActual.id);
+            const esOrgAnadido = Number(torneo.es_coorganizador) === 1;
             setEsOrganizador(esCreador || esOrgAnadido);
         }
     }, [torneo, usuarioActual]);
@@ -81,11 +80,8 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
             const dataJugadores = responseJugadores.data || responseJugadores || [];
             setJugadores(Array.isArray(dataJugadores) ? dataJugadores : []);
 
+            // Una sola carga pública con todas las rondas (la ronda actual se saca de aquí)
             await cargarTodasLasPartidas(dataTorneo.id);
-            
-            if (dataTorneo.ronda_actual) {
-                await cargarPartidasRonda(dataTorneo.id, dataTorneo.ronda_actual);
-            }       
         } catch (err) {
             console.error('Error al cargar datos:', err);
             setError('No se pudieron cargar los datos del torneo');
@@ -96,6 +92,7 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
 
     const cargarTodasLasPartidas = async (tId = torneoId) => {
         try {
+            setCargandoPartidas(true);
             const response = await torneosFowApi.obtenerPartidasTorneo(tId);
             const partidas = response?.data || response || [];
             const partidasArray = Array.isArray(partidas) ? partidas : [];
@@ -103,25 +100,24 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
         } catch (err) {
             console.error('Error al cargar todas las partidas:', err);
             setTodasLasPartidas([]);
-        }
-    };
-
-    const cargarPartidasRonda = async (tId = torneoId, ronda = torneo?.ronda_actual) => {
-        try {
-            setCargandoPartidas(true);
-            
-            const response = await torneosFowApi.obtenerEmparejamientosIndividuales(tId, ronda);
-            const partidas = response?.data || response || [];
-            const partidasArray = Array.isArray(partidas) ? partidas : [];
-            setPartidasGuardadas(partidasArray);
-             
-        } catch (err) {
-            console.error('Error al cargar partidas:', err);
-            setPartidasGuardadas([]);
         } finally {
             setCargandoPartidas(false);
         }
     };
+
+    // Se mantiene el nombre para no tocar el resto del componente:
+    // la ronda actual ya se obtiene de todasLasPartidas (ruta pública)
+    const cargarPartidasRonda = async () => {
+        await cargarTodasLasPartidas();
+    };
+
+    // Ronda actual: la del torneo o, si es mayor, la última que tenga partidas
+    // (así un torneo finalizado siempre muestra su última ronda, también sin sesión)
+    const ultimaRondaConPartidas = todasLasPartidas.reduce((max, p) => Math.max(max, Number(p.ronda) || 0), 0);
+    const rondaActual = Math.max(Number(torneo?.ronda_actual) || 0, ultimaRondaConPartidas);
+
+    // Partidas de la ronda actual (derivadas de todas las partidas)
+    const partidasGuardadas = todasLasPartidas.filter(p => Number(p.ronda) === rondaActual);
 
     const partidasPorRonda = () => {
         const grupos = {};
@@ -481,11 +477,34 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
                partida.resultado_pf !== 'pendiente';
     };
 
+
+    // ¿El usuario conectado juega esta partida?
+    // (jugadorN_usuario_id = id de usuario; jugadorN_id = id de inscripción)
+    const esJugadorDeLaPartida = (partida) => {
+        if (!usuarioActual?.id || !partida) return false;
+        const yo = Number(usuarioActual.id);
+        const inscritos = [
+            ...(jugadores || [])
+        ];
+        return [1, 2, 3, 4].some(n => {
+            const usuario = partida[`jugador${n}_usuario_id`];
+            if (usuario !== null && usuario !== undefined) return Number(usuario) === yo;
+            const inscripcion = partida[`jugador${n}_id`];
+            if (inscripcion === null || inscripcion === undefined) return false;
+            const inscrito = inscritos.find(j => Number(j.id) === Number(inscripcion));
+            return !!inscrito && Number(inscrito.jugador_id) === yo;
+        });
+    };
+
     const puedeEditarEstaPartida = (partida) => {
         if (partida.resultado_confirmado == 1) {
             return false;
         }
         if (esBye(partida)) {
+            return false;
+        }
+        // Solo los jugadores de la partida (o un organizador)
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) {
             return false;
         }
         return puedeEditarPartidas();
@@ -494,6 +513,10 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
     const abrirModalPartida = (partida) => {
         if (!puedeEditarPartidas()) {
             alert('⚠️ El torneo debe estar "En Curso" para poder introducir resultados.\n\nCambia el estado del torneo primero.');
+            return;
+        }
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) {
+            alert('⚠️ Solo los jugadores de esta partida pueden introducir el resultado.');
             return;
         }
         setPartidaSeleccionada(partida);
@@ -571,6 +594,7 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
                 <div className={`mesa-numero ${estaConfirmado ? 'confirmado' : (tieneDatos(partida) ? 'por-confirmar' : 'pendiente')} ${esOrganizador && esRondaActual ? 'con-margen' : ''}`}>
                     Mesa {partida.mesa || index + 1}
                     {esBye(partida) ? ' ⭐ BYE' : ''}
+                    {esJugadorDeLaPartida(partida) && <span style={{ marginLeft: '0.5rem' }}>⭐ Tu partida</span>}
                     {partida.nombre_partida && (
                         <div className="escenario-partida">📋 {partida.nombre_partida}</div>
                     )}
@@ -650,7 +674,7 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
     }
 
     const grupos = partidasPorRonda();
-    const rondasAnteriores = Object.keys(grupos).filter(r => parseInt(r) < torneo.ronda_actual).sort((a, b) => b - a);
+    const rondasAnteriores = Object.keys(grupos).filter(r => parseInt(r) < rondaActual).sort((a, b) => b - a);
     const minParticipantes = jugadores.length;
     const frentesDisponibles = getFrentesDisponibles();
 
@@ -665,13 +689,13 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
                 <div>
                     <div>
                         <h2>🎲 Emparejamientos</h2>
-                        <p>Ronda {torneo.ronda_actual} de {torneo.rondas_max}</p>
+                        <p>Ronda {rondaActual || torneo.ronda_actual} de {torneo.rondas_max}</p>
                         
                         {(torneo.estado === 'en_curso' || torneo.estado === 'finalizado') && (
                             <>
                                 {/* Sin frentes: mostrar escenario global */}
-                                {!torneo.usa_frentes && torneo[`partida_ronda_${torneo.ronda_actual}`] && (
-                                    <p>📋 {torneo[`partida_ronda_${torneo.ronda_actual}`]}</p>
+                                {!torneo.usa_frentes && torneo[`partida_ronda_${rondaActual}`] && (
+                                    <p>📋 {torneo[`partida_ronda_${rondaActual}`]}</p>
                                 )}
                                 {/* Con frentes: indicar que cada mesa tiene su escenario */}
                                 {torneo.usa_frentes && (
@@ -699,7 +723,7 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
                                     torneo.estado !== 'en_curso'
                                 }
                             >
-                                🎲 Generar Emparejamientos
+                                🎲 Generar Ronda
                             </button>
 
                             {/* BOTONES EDICIÓN / GUARDAR */}
@@ -1006,6 +1030,7 @@ function VistaEmparejamientosFow({ torneoId: propTorneoId, esVistaPublica = fals
                     jugadores={jugadores}
                     equipos={[]}
                     esTorneoEquipos={false}
+                    campoIdJugador="jugador_id"
                     onClose={() => {
                         setModalEdicionAbierto(false);
                         setEmparejamientoEditando(null);

@@ -11,7 +11,8 @@ import '../estilos/principal.css';
 
 function PrincipalSaga({ onOpenLogin }) {
     const navigate = useNavigate();
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated, user } = useAuth();
+    const userId = user?.id ?? user?.userId ?? null;
 
     const { t, i18n } = useTranslation();
     const { formatEpocas } = useSagaI18n();
@@ -38,7 +39,17 @@ function PrincipalSaga({ onOpenLogin }) {
         }
     };
 
-    useEffect(() => { obtenerTorneosSaga(); }, []);
+    // Se recarga al iniciar/cerrar sesión: es_organizador y usuario_inscrito dependen del usuario
+    useEffect(() => { obtenerTorneosSaga(); }, [isAuthenticated, userId]);
+
+    // Creador u organizador del torneo
+    const esOrganizadorTorneo = (torneo) =>
+        isAuthenticated && (
+            Number(torneo.es_organizador) === 1 ||
+            (userId !== null && Number(torneo.created_by) === Number(userId))
+        );
+
+    const estaInscrito = (torneo) => isAuthenticated && Number(torneo.usuario_inscrito) === 1;
 
     const formatearFecha = (fecha) => {
         if (!fecha) return 'N/A';
@@ -150,7 +161,7 @@ function PrincipalSaga({ onOpenLogin }) {
                                             </span>
                                         </td>
                                         <td className="acciones-cell">
-                                            {torneo.es_organizador === 1 && (
+                                            {esOrganizadorTorneo(torneo) && (
                                                 <button className="btn-administrar"
                                                     onClick={() => navigate(`/administrarTorneo/${torneo.id}`)}>
                                                     🔧 {t('botones.administrar')}
@@ -158,15 +169,15 @@ function PrincipalSaga({ onOpenLogin }) {
                                             )}
                                             {torneo.estado === 'pendiente' && (
                                                 <button
-                                                    className={torneo.usuario_inscrito ? 'btn-inscrito' : 'btn-apuntarse'}
+                                                    className={estaInscrito(torneo) ? 'btn-inscrito' : 'btn-apuntarse'}
                                                     onClick={() => {
-                                                        if (torneo.usuario_inscrito) {
+                                                        if (estaInscrito(torneo)) {
                                                             navigate(`/torneosSaga/${torneo.id}/editar-inscripcion`);
                                                         } else {
                                                             apuntarseATorneo(torneo.id);
                                                         }
                                                     }}>
-                                                    {torneo.usuario_inscrito
+                                                    {estaInscrito(torneo)
                                                         ? `✏️ ${t('botones.adm_inscripcion')}`
                                                         : `✅ ${t('botones.inscribirse')}`}
                                                 </button>

@@ -10,6 +10,7 @@ import torneosWarmasterApi from '../servicios/apiWarmaster.js';
 import torneosFowApi from "../servicios/apiFow.js";
 import torneosEpicApi from "../servicios/apiEpic.js";
 import torneosDraculaApi from "../servicios/apiDracula.js";
+import torneosMorheimApi from "../servicios/apiMorheim.js";
 
 import { REGISTRO_INSCRIPCIONES } from '../funciones/registroInscripciones.js';
 import '../estilos/inscripcion.css';
@@ -37,7 +38,8 @@ function Inscripcion() {
           'WARMASTER':torneosWarmasterApi,
           'FOW':      torneosFowApi,
           'EPIC':     torneosEpicApi,
-          'DRACULA':  torneosDraculaApi
+          'DRACULA':  torneosDraculaApi,
+          'MORDHEIM': torneosMorheimApi
         };
 
         const api = APIS_POR_SISTEMA[sistema];

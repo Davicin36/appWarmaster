@@ -1,87 +1,166 @@
 import torneosWarmasterApi from '@/servicios/apiWarmaster';
 
 // ==========================================
-// EMPAREJAMIENTOS ALEATORIOS
+// UTILIDADES
+// ==========================================
+
+// Mezcla aleatoria uniforme (Fisher-Yates). sort(() => Math.random() - 0.5) no reparte bien
+const mezclar = (array) => {
+    const a = [...array];
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+};
+
+// Club normalizado: '', '-' o sin club no cuentan como club
+const clubDe = (j) => {
+    const c = String(j?.club ?? '').trim().toLowerCase();
+    return c && c !== '-' ? c : null;
+};
+
+const mismoClub = (a, b) => {
+    const ca = clubDe(a);
+    return !!ca && ca === clubDe(b);
+};
+
+const datosJugadorFront = (j, extra = {}) => ({
+    id: j.jugador_id,
+    jugador_id: j.jugador_id,
+    nombre: j.jugador_nombre || j.nombre,
+    jugador_nombre: j.jugador_nombre || j.nombre,
+    apellidos: j.jugador_apellidos || j.apellidos || '',
+    club: j.club || '-',
+    ejercito: j.ejercito || '-',
+    puntos_victoria: 0,
+    puntos_masacre: 0,
+    ...extra
+});
+
+/**
+ * Empareja una lista (de tamaño PAR) intentando que no coincidan jugadores del mismo club.
+ * Busca primero una solución sin ningún cruce de club; si no existe, permite 1, luego 2...
+ * Devuelve { parejas: [[a, b], ...], cruces }.
+ */
+const emparejarEvitandoClub = (lista) => {
+    const n = lista.length;
+    const maxCruces = n / 2;
+
+    for (let permitidos = 0; permitidos <= maxCruces; permitidos++) {
+        const usados = new Array(n).fill(false);
+        const parejas = [];
+        let pasos = 0;
+        const LIMITE_PASOS = 50000;   // por si hay muchos jugadores: no bloquear el navegador
+
+        const buscar = (cruces) => {
+            if (++pasos > LIMITE_PASOS) return false;
+
+            const i = usados.indexOf(false);
+            if (i === -1) return true;           // todos emparejados
+            usados[i] = true;
+
+            // Primero los rivales de otro club, después los del mismo club
+            const candidatos = [];
+            for (let k = i + 1; k < n; k++) if (!usados[k]) candidatos.push(k);
+            candidatos.sort((a, b) => Number(mismoClub(lista[i], lista[a])) - Number(mismoClub(lista[i], lista[b])));
+
+            for (const k of candidatos) {
+                const cruce = mismoClub(lista[i], lista[k]) ? 1 : 0;
+                if (cruces + cruce > permitidos) continue;
+                usados[k] = true;
+                parejas.push([lista[i], lista[k]]);
+                if (buscar(cruces + cruce)) return true;
+                parejas.pop();
+                usados[k] = false;
+            }
+
+            usados[i] = false;
+            return false;
+        };
+
+        if (buscar(0)) {
+            return { parejas, cruces: parejas.filter(([a, b]) => mismoClub(a, b)).length };
+        }
+    }
+
+    // Sin solución en el límite de pasos: emparejar en orden
+    const parejas = [];
+    for (let k = 0; k < n; k += 2) parejas.push([lista[k], lista[k + 1]]);
+    return { parejas, cruces: parejas.filter(([a, b]) => mismoClub(a, b)).length };
+};
+
+// ==========================================
+// PRIMERA RONDA: ALEATORIA EVITANDO MISMO CLUB
 // ==========================================
 
 /**
- * Genera emparejamientos aleatorios para la primera ronda
- * @param {number} torneoId - ID del torneo
- * @returns {Promise<Array>} - Array de emparejamientos
+ * Primera ronda aleatoria. A poder ser, no se enfrentan jugadores del mismo club.
+ * Con número impar de jugadores, uno descansa (BYE): se elige el que permite
+ * el reparto con menos cruces de club.
+ * @param {number} torneoId
+ * @param {Array} participantesRecibidos - (opcional) jugadores ya cargados por la vista
  */
-    
-const generarEmparejamientosIniciales = async (torneoId) => {
+const generarEmparejamientosIniciales = async (torneoId, participantesRecibidos = null) => {
     try {
-        const dataJugadores = await torneosWarmasterApi.obtenerJugadoresTorneo(torneoId);
-        const jugadores = Array.isArray(dataJugadores) ? dataJugadores : dataJugadores.data || [];
-    
+        let jugadores = participantesRecibidos;
+        if (!Array.isArray(jugadores) || jugadores.length === 0) {
+            const dataJugadores = await torneosWarmasterApi.obtenerJugadoresTorneo(torneoId);
+            jugadores = Array.isArray(dataJugadores) ? dataJugadores : dataJugadores.data || [];
+        }
+
         if (jugadores.length < 2) {
             throw new Error('Se necesitan al menos 2 jugadores para poder generar los emparejamientos');
         }
 
-        const jugadoresAleatorios = [...jugadores].sort(() => Math.random() - 0.5);
-        const emparejamientosRonda1 = [];
+        const mezclados = mezclar(jugadores);
 
-        for (let i = 0; i < jugadoresAleatorios.length - 1; i += 2) {
-            const jug1 = jugadoresAleatorios[i];
-            const jug2 = jugadoresAleatorios[i + 1];
+        let jugadorBye = null;
+        let resultado;
 
-            emparejamientosRonda1.push({
-                mesa: Math.floor(i / 2) + 1,
-                // ✅ Campos para la base de datos
-                jugador1_id: jug1.jugador_id,
-                jugador2_id: jug2.jugador_id,
-                es_bye: 0,
-                ronda: 1,
-                // ✅ Objetos completos para el frontend
-                jugador1: {
-                    id: jug1.id,
-                    jugador_id: jug1.jugador_id,
-                    nombre: jug1.jugador_nombre,
-                    jugador_nombre: jug1.jugador_nombre,
-                    apellidos: jug1.jugador_apellidos || '',
-                    club: jug1.club || '-',
-                    ejercito: jug1.ejercito || '-',
-                    puntos_victoria: 0,
-                    puntos_masacre: 0
-                },
-                jugador2: {
-                    id: jug2.id,
-                    jugador_id: jug2.jugador_id,
-                    nombre: jug2.jugador_nombre,
-                    jugador_nombre: jug2.jugador_nombre,
-                    apellidos: jug2.jugador_apellidos || '',
-                    club: jug2.club || '-',
-                    ejercito: jug2.ejercito || '-',
-                    puntos_victoria: 0,
-                    puntos_masacre: 0
+        if (mezclados.length % 2 !== 0) {
+            // Probar cada jugador como BYE (en orden aleatorio) y quedarse con el mejor reparto
+            let mejor = null;
+            for (const candidato of mezclados) {
+                const resto = mezclados.filter(j => j !== candidato);
+                const r = emparejarEvitandoClub(resto);
+                if (!mejor || r.cruces < mejor.resultado.cruces) {
+                    mejor = { candidato, resultado: r };
+                    if (r.cruces === 0) break;   // no se puede mejorar
                 }
-            });
+            }
+            jugadorBye = mejor.candidato;
+            resultado = mejor.resultado;
+        } else {
+            resultado = emparejarEvitandoClub(mezclados);
         }
-        
-        // Si el número de jugadores es IMPAR entonces el último tiene BYE
-        if (jugadoresAleatorios.length % 2 !== 0) {
-            const jugBye = jugadoresAleatorios[jugadoresAleatorios.length - 1];
-            
+
+        if (resultado.cruces > 0) {
+            console.warn(`⚠️ No se ha podido evitar del todo el mismo club: ${resultado.cruces} mesa(s) con jugadores del mismo club`);
+        }
+
+        const emparejamientosRonda1 = resultado.parejas.map(([jug1, jug2], idx) => ({
+            mesa: idx + 1,
+            // Campos para la base de datos (usuarios.id)
+            jugador1_id: jug1.jugador_id,
+            jugador2_id: jug2.jugador_id,
+            es_bye: 0,
+            ronda: 1,
+            mismo_club: mismoClub(jug1, jug2),
+            // Objetos completos para el frontend
+            jugador1: datosJugadorFront(jug1),
+            jugador2: datosJugadorFront(jug2)
+        }));
+
+        if (jugadorBye) {
             emparejamientosRonda1.push({
                 mesa: emparejamientosRonda1.length + 1,
-                // ✅ Campos para BYE
-                jugador1_id: jugBye.jugador_id,
+                jugador1_id: jugadorBye.jugador_id,
                 jugador2_id: null,
                 es_bye: 1,
                 ronda: 1,
-                // ✅ Objeto completo
-                jugador1: {
-                    id: jugBye.id,
-                    jugador_id: jugBye.jugador_id,
-                    nombre: jugBye.jugador_nombre,
-                    jugador_nombre: jugBye.jugador_nombre,
-                    apellidos: jugBye.jugador_apellidos || '',
-                    club: jugBye.club || '-',
-                    ejercito: jugBye.ejercito || '-',
-                    puntos_victoria: 0,
-                    puntos_masacre: 0
-                },
+                mismo_club: false,
+                jugador1: datosJugadorFront(jugadorBye),
                 jugador2: null
             });
         }
@@ -103,14 +182,15 @@ const generarEmparejamientosIniciales = async (torneoId) => {
  * @param {number} ronda - Número de ronda actual
  * @returns {Promise<Array>} - Array de emparejamientos
  */
-export const generarEmparejamientosIndividuales = async (torneoId, ronda) => {
+export const generarEmparejamientosIndividuales = async (torneoId, ronda, participantes = null) => {
     try {
+        ronda = Number(ronda);
         if (!ronda || ronda < 1) {
             throw new Error("Número de ronda no válido.");
         }
 
         if (ronda === 1) {
-            return await generarEmparejamientosIniciales(torneoId);
+            return await generarEmparejamientosIniciales(torneoId, participantes);
         }
 
         // Obtener clasificación actual
@@ -124,8 +204,9 @@ export const generarEmparejamientosIndividuales = async (torneoId, ronda) => {
         // ✅ NORMALIZAR CAMPOS
         const clasificacion = clasificacionData.map(j => ({
             ...j,
-            puntos_victoria: j.puntos_victoria_totales || j.puntos_victoria || 0,
-            puntos_masacre: j.puntos_masacre_totales || j.puntos_masacre || 0
+            jugador_id: Number(j.jugador_id),
+            puntos_victoria: Number(j.puntos_victoria_totales ?? j.puntos_victoria) || 0,
+            puntos_masacre: Number(j.puntos_masacre_totales ?? j.puntos_masacre) || 0
         }));
 
         // ✅ Obtener historial de enfrentamientos y BYE anteriores
@@ -137,18 +218,27 @@ export const generarEmparejamientosIndividuales = async (torneoId, ronda) => {
             const historial = await torneosWarmasterApi.obtenerPartidasTorneo(torneoId);
             historialArray = Array.isArray(historial) ? historial : [];
 
+            // Las partidas guardan el id de inscripción en jugadorX_id;
+            // la clasificación usa el id de usuario (jugadorX_usuario_id)
+            const idUsuario = (p, n) => {
+                const v = p[`jugador${n}_usuario_id`] ?? p[`jugador${n}_id`];
+                return v === null || v === undefined ? null : Number(v);
+            };
+
             // Construir set de enfrentamientos
             historialSet = new Set(
-                historialArray.flatMap(e => [
-                    `${e.jugador1_id}-${e.jugador2_id}`,
-                    `${e.jugador2_id}-${e.jugador1_id}`
-                ])
+                historialArray
+                    .filter(e => idUsuario(e, 2) !== null && !Number(e.es_bye))
+                    .flatMap(e => [
+                        `${idUsuario(e, 1)}-${idUsuario(e, 2)}`,
+                        `${idUsuario(e, 2)}-${idUsuario(e, 1)}`
+                    ])
             );
             
             // Identificar jugadores que ya tuvieron BYE
             historialArray.forEach(p => {
-                if (p.jugador2_id === null || p.es_bye === 1) {
-                    jugadoresConBye.add(p.jugador1_id);
+                if (idUsuario(p, 2) === null || Number(p.es_bye) === 1) {
+                    jugadoresConBye.add(idUsuario(p, 1));
                 }
             });
 
@@ -367,6 +457,6 @@ export const generarEmparejamientosIndividuales = async (torneoId, ronda) => {
         
     } catch (error) {
         console.error("❌ Error al generar emparejamientos suizos:", error.message || error);
-        return [];
+        throw error;
     }
 };

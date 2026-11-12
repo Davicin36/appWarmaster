@@ -81,6 +81,10 @@ function App() {
             path='/torneosDracula/:torneoId/detalles'
             element={<VerTorneos onOpenLogin={() => setIsLoginOpen(true)} />}
         />
+        <Route
+            path='/torneosMorheim/:torneoId/detalles'
+            element={<VerTorneos onOpenLogin={() => setIsLoginOpen(true)} />}
+        />
 
          <Route
             path='/ranking'
@@ -195,6 +199,15 @@ function App() {
                 </PrivateRoute>
             } 
         />
+        <Route
+            path='/torneosMorheim/:torneoId/editar-inscripcion'
+           element={
+                <PrivateRoute>
+                    <Inscripcion />
+                </PrivateRoute>
+            } 
+        />
+        
         <Route
             path='/administrador/*'
            element={

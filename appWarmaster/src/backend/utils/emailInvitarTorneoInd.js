@@ -1,4 +1,20 @@
 import { transporter } from "./emailHelpers.js";
+import { obtenerConfigSistema, escaparHtml as escapar, formatearFechaEmail } from "./emailSistemas.js";
+
+// =====================================================
+// EMAIL DE INVITACIÓN / INSCRIPCIÓN A TORNEO INDIVIDUAL
+// Válido para todos los sistemas: lo específico de cada uno
+// (puntos, datos de inscripción, colores) está en emailSistemas.js
+// =====================================================
+
+// Valores que significan "todavía no elegido"
+const VALORES_PENDIENTES = ['', 'por definir', 'pendiente', '-'];
+const estaPendiente = (valor) =>
+    valor === null || valor === undefined || VALORES_PENDIENTES.includes(String(valor).trim().toLowerCase());
+
+// =====================================================
+// TEXTOS COMUNES
+// =====================================================
 
 const TEXTOS = {
     es: {
@@ -6,7 +22,7 @@ const TEXTOS = {
             `🎯 ${esNuevo ? 'Invitación' : 'Inscripción'} - ${sistema} - "${torneo}"`,
         header_sub:     (esNuevo) => esNuevo ? 'Has sido invitado a participar' : 'Estás inscrito en el torneo',
         saludo:         (nombre) => `Hola <strong>${nombre}</strong>,`,
-        intro_nuevo:    (sistema) => `¡Buenas noticias! Has sido invitado/a a participar en un emocionante torneo de <strong>${sistema}</strong> en modalidad individual.`,
+        intro_nuevo:    (sistema) => `¡Buenas noticias! Has sido invitado/a a participar en un torneo de <strong>${sistema}</strong> en modalidad individual.`,
         intro_existente:(sistema) => `¡Buenas noticias! Has sido inscrito/a en un torneo de <strong>${sistema}</strong> en modalidad individual.`,
         torneo_titulo:  '📋 Detalles del Torneo',
         nombre_label:   'Nombre:',
@@ -16,14 +32,10 @@ const TEXTOS = {
         ubicacion_label:'📍 Ubicación:',
         fecha_ini:      '📅 Fecha inicio:',
         fecha_fin:      '📅 Fecha fin:',
-        puntos_label:   '⚔️ Puntos de banda:',
         bases_txt:      'Las <strong>BASES</strong> las podrás encontrar en la web',
         insc_titulo:    '👤 Tus Datos de Inscripción',
         email_label:    'Tu email:',
-        epoca_label:    'Época asignada:',
-        epoca_pend:     '⚠️ <strong>Época:</strong> Pendiente de seleccionar',
-        banda_label:    'Banda:',
-        banda_pend:     '⚠️ <strong>Banda:</strong> Pendiente de seleccionar',
+        pendiente:      'Pendiente de seleccionar',
         precargado:     '✨ Tu nombre y email ya estarán precargados en el formulario de registro',
         btn_nuevo:      '🆕 Crear tu perfil y acceder al torneo',
         btn_existente:  '🌐 Acceder a tu perfil',
@@ -44,8 +56,6 @@ const TEXTOS = {
         txt_paso2_exist:(torneo) => `2. Ve a "Perfil" → "Mis Torneos" → "${torneo}"`,
         txt_paso3_exist:       '3. Completa los datos de tu inscripción',
         txt_contacto:   'Contacta con el organizador del torneo si tienes dudas.',
-        txt_banda_pend: 'Pendiente de seleccionar ⚠️',
-        txt_epoca_pend: 'Pendiente de seleccionar ⚠️',
         por_definir:    'Por definir',
     },
     en: {
@@ -53,7 +63,7 @@ const TEXTOS = {
             `🎯 ${esNuevo ? 'Invitation' : 'Registration'} - ${sistema} - "${torneo}"`,
         header_sub:     (esNuevo) => esNuevo ? 'You have been invited to participate' : 'You are registered in the tournament',
         saludo:         (nombre) => `Hello <strong>${nombre}</strong>,`,
-        intro_nuevo:    (sistema) => `Great news! You have been invited to participate in an exciting <strong>${sistema}</strong> individual tournament.`,
+        intro_nuevo:    (sistema) => `Great news! You have been invited to participate in a <strong>${sistema}</strong> individual tournament.`,
         intro_existente:(sistema) => `Great news! You have been registered in a <strong>${sistema}</strong> individual tournament.`,
         torneo_titulo:  '📋 Tournament Details',
         nombre_label:   'Name:',
@@ -63,14 +73,10 @@ const TEXTOS = {
         ubicacion_label:'📍 Location:',
         fecha_ini:      '📅 Start date:',
         fecha_fin:      '📅 End date:',
-        puntos_label:   '⚔️ Warband points:',
         bases_txt:      'The <strong>RULES</strong> can be found on the website',
         insc_titulo:    '👤 Your Registration Details',
         email_label:    'Your email:',
-        epoca_label:    'Assigned era:',
-        epoca_pend:     '⚠️ <strong>Era:</strong> Pending selection',
-        banda_label:    'Warband:',
-        banda_pend:     '⚠️ <strong>Warband:</strong> Pending selection',
+        pendiente:      'Pending selection',
         precargado:     '✨ Your name and email will be pre-filled in the registration form',
         btn_nuevo:      '🆕 Create your profile and join the tournament',
         btn_existente:  '🌐 Access your profile',
@@ -91,25 +97,64 @@ const TEXTOS = {
         txt_paso2_exist:(torneo) => `2. Go to "Profile" → "My Tournaments" → "${torneo}"`,
         txt_paso3_exist:       '3. Complete your registration details',
         txt_contacto:   'Contact the tournament organiser if you have any questions.',
-        txt_banda_pend: 'Pending selection ⚠️',
-        txt_epoca_pend: 'Pending selection ⚠️',
         por_definir:    'To be confirmed',
     }
 };
 
+// =====================================================
+// ENVÍO
+// =====================================================
+
+/**
+ * @param {object} destinatario  { nombre, email, esNuevo, ...campos del sistema (banda, epoca, ejercito...) }
+ * @param {object} torneoInfo    { nombre_torneo, sistema, ubicacion, fecha_inicio, fecha_fin,
+ *                                 puntos_ejercito / puntos_banda, organizador: { nombre, email } }
+ * @param {string} lang          'es' | 'en'
+ */
 const enviarInvitarJugador = async (destinatario, torneoInfo, lang = 'es') => {
     const tx = TEXTOS[lang] || TEXTOS.es;
+    const config = obtenerConfigSistema(torneoInfo.sistema);
+    const nombreSistema = config.nombre;
     const esNuevoUsuario = destinatario.esNuevo === true;
+
     const urlBase = process.env.FRONTEND_URL || 'https://www.gestionatustorneos.es';
     const urlAcceso = esNuevoUsuario
-        ? `${urlBase}/registrarse?email=${encodeURIComponent(destinatario.email)}&nombre=${encodeURIComponent(destinatario.nombre)}`
+        ? `${urlBase}/registrarse?email=${encodeURIComponent(destinatario.email)}&nombre=${encodeURIComponent(destinatario.nombre || '')}`
         : `${urlBase}/perfil`;
 
-    const formatearFecha = (fecha) => {
-        if (!fecha) return tx.por_definir;
-        const locale = lang === 'es' ? 'es-ES' : 'en-GB';
-        return new Date(fecha).toLocaleDateString(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+    const formatearFecha = (fecha) => formatearFechaEmail(fecha, lang, true) || tx.por_definir;
+
+    // Puntos del torneo según el sistema
+    const valorPuntos = config.puntos ? torneoInfo[config.puntos.campo] : null;
+    const textoPuntos = valorPuntos
+        ? `${valorPuntos} ${config.puntos.unidad[lang] || config.puntos.unidad.es}`
+        : null;
+    const labelPuntos = config.puntos ? (config.puntos.label[lang] || config.puntos.label.es) : null;
+
+    // Datos de inscripción según el sistema
+    const camposInscripcion = config.campos.map(c => ({
+        label: c.label[lang] || c.label.es,
+        valor: destinatario[c.clave],
+        pendiente: estaPendiente(destinatario[c.clave])
+    }));
+
+    // Versiones escapadas para el HTML
+    const h = {
+        torneo: escapar(torneoInfo.nombre_torneo),
+        sistema: escapar(nombreSistema),
+        nombre: escapar(destinatario.nombre),
+        email: escapar(destinatario.email),
+        ubicacion: escapar(torneoInfo.ubicacion),
+        orgNombre: escapar(torneoInfo.organizador?.nombre),
+        orgEmail: escapar(torneoInfo.organizador?.email),
+        url: escapar(urlAcceso)
     };
+
+    const htmlCamposInscripcion = camposInscripcion.map(c =>
+        c.pendiente
+            ? `<p class="warning">⚠️ <strong>${c.label}</strong> ${tx.pendiente}</p>`
+            : `<p><strong>${c.label}</strong> ${escapar(c.valor)}</p>`
+    ).join('\n            ');
 
     const htmlEmail = `
     <!DOCTYPE html>
@@ -121,12 +166,12 @@ const enviarInvitarJugador = async (destinatario, torneoInfo, lang = 'es') => {
         *{margin:0;padding:0;box-sizing:border-box;}
         body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;line-height:1.6;color:#333;background-color:#f4f4f4;}
         .container{max-width:600px;margin:20px auto;background:white;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.1);}
-        .header{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);color:white;padding:40px 30px;text-align:center;}
+        .header{background:${config.gradiente};color:white;padding:40px 30px;text-align:center;}
         .header h1{font-size:28px;margin-bottom:10px;font-weight:600;}
         .content{padding:40px 30px;background:white;}
         .content p{margin-bottom:15px;color:#555;}
-        .info-box{background:#f8f9fa;padding:20px;border-left:4px solid #667eea;margin:25px 0;border-radius:4px;}
-        .info-box h3{color:#667eea;font-size:18px;margin-bottom:15px;font-weight:600;}
+        .info-box{background:#f8f9fa;padding:20px;border-left:4px solid ${config.color};margin:25px 0;border-radius:4px;}
+        .info-box h3{color:${config.color};font-size:18px;margin-bottom:15px;font-weight:600;}
         .info-box p{margin-bottom:8px;color:#555;}
         .info-box strong{color:#333;}
         .warning{color:#f39c12;font-weight:500;}
@@ -143,54 +188,53 @@ const enviarInvitarJugador = async (destinatario, torneoInfo, lang = 'es') => {
     <body>
       <div class="container">
         <div class="header">
-          <h1>🎯 ${torneoInfo.nombre_torneo}</h1>
-          <h2>${torneoInfo.sistema}</h2>
+          <h1>🎯 ${h.torneo}</h1>
+          <h2>${h.sistema}</h2>
           <p style="margin:0;opacity:0.9;">${tx.header_sub(esNuevoUsuario)}</p>
         </div>
         <div class="content">
-          <p>${tx.saludo(destinatario.nombre)}</p>
-          <p>${esNuevoUsuario ? tx.intro_nuevo(torneoInfo.sistema) : tx.intro_existente(torneoInfo.sistema)}</p>
+          <p>${tx.saludo(h.nombre)}</p>
+          <p>${esNuevoUsuario ? tx.intro_nuevo(h.sistema) : tx.intro_existente(h.sistema)}</p>
 
           <div class="info-box">
             <h3>${tx.torneo_titulo}</h3>
-            <p><strong>${tx.nombre_label}</strong> ${torneoInfo.nombre_torneo}</p>
-            <p><strong>${tx.sistema_label}</strong> ${torneoInfo.sistema}</p>
+            <p><strong>${tx.nombre_label}</strong> ${h.torneo}</p>
+            <p><strong>${tx.sistema_label}</strong> ${h.sistema}</p>
             <p><strong>${tx.tipo_label}</strong> ${tx.tipo_individual}</p>
-            ${torneoInfo.ubicacion   ? `<p><strong>${tx.ubicacion_label}</strong> ${torneoInfo.ubicacion}</p>` : ''}
+            ${torneoInfo.ubicacion    ? `<p><strong>${tx.ubicacion_label}</strong> ${h.ubicacion}</p>` : ''}
             ${torneoInfo.fecha_inicio ? `<p><strong>${tx.fecha_ini}</strong> ${formatearFecha(torneoInfo.fecha_inicio)}</p>` : ''}
             ${torneoInfo.fecha_fin    ? `<p><strong>${tx.fecha_fin}</strong> ${formatearFecha(torneoInfo.fecha_fin)}</p>` : ''}
-            ${torneoInfo.puntos_banda ? `<p><strong>${tx.puntos_label}</strong> ${torneoInfo.puntos_banda}</p>` : ''}
+            ${textoPuntos             ? `<p><strong>${labelPuntos}</strong> ${escapar(textoPuntos)}</p>` : ''}
             <p>${tx.bases_txt}</p>
           </div>
 
           <div class="info-box">
             <h3>${tx.insc_titulo}</h3>
-            <p><strong>${tx.email_label}</strong> ${destinatario.email}</p>
-            ${destinatario.epoca ? `<p><strong>${tx.epoca_label}</strong> ${destinatario.epoca}</p>` : `<p class="warning">${tx.epoca_pend}</p>`}
-            ${destinatario.banda ? `<p><strong>${tx.banda_label}</strong> ${destinatario.banda}</p>` : `<p class="warning">${tx.banda_pend}</p>`}
+            <p><strong>${tx.email_label}</strong> ${h.email}</p>
+            ${htmlCamposInscripcion}
           </div>
 
           ${esNuevoUsuario ? `<div class="highlight-box"><p>${tx.precargado}</p></div>` : ''}
 
           <div class="button-container">
-            <a href="${urlAcceso}" target="_blank" rel="noopener noreferrer"
-               style="display:inline-block;padding:15px 40px;background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);color:#ffffff!important;text-decoration:none;border-radius:6px;font-weight:600;font-size:16px;box-shadow:0 4px 15px rgba(102,126,234,0.4);">
+            <a href="${h.url}" target="_blank" rel="noopener noreferrer"
+               style="display:inline-block;padding:15px 40px;background:${config.gradiente};color:#ffffff!important;text-decoration:none;border-radius:6px;font-weight:600;font-size:16px;box-shadow:0 4px 15px rgba(102,126,234,0.4);">
               ${esNuevoUsuario ? tx.btn_nuevo : tx.btn_existente}
             </a>
           </div>
 
           <div class="url-box">
             <p style="margin-bottom:10px;color:#666;font-size:14px;">${tx.url_hint}</p>
-            <a href="${urlAcceso}" target="_blank" rel="noopener noreferrer">${urlAcceso}</a>
+            <a href="${h.url}" target="_blank" rel="noopener noreferrer">${h.url}</a>
           </div>
 
           <div class="divider"></div>
 
-          ${torneoInfo.organizador ? `
+          ${torneoInfo.organizador?.email ? `
           <div class="info-box">
             <h3>${tx.contacto_titulo}</h3>
-            <p><strong>${tx.org_label}</strong> ${torneoInfo.organizador.nombre}</p>
-            <p><a href="mailto:${torneoInfo.organizador.email}" target="_blank" rel="noopener noreferrer" style="color:#667eea;text-decoration:none;font-weight:500;">${torneoInfo.organizador.email}</a></p>
+            <p><strong>${tx.org_label}</strong> ${h.orgNombre}</p>
+            <p><a href="mailto:${h.orgEmail}" target="_blank" rel="noopener noreferrer" style="color:#667eea;text-decoration:none;font-weight:500;">${h.orgEmail}</a></p>
           </div>` : ''}
         </div>
 
@@ -203,8 +247,24 @@ const enviarInvitarJugador = async (destinatario, torneoInfo, lang = 'es') => {
     </body>
     </html>`;
 
+    // Versión en texto plano (sin HTML, no hace falta escapar)
+    const lineasTorneo = [
+        `${tx.nombre_label} ${torneoInfo.nombre_torneo}`,
+        `${tx.sistema_label} ${nombreSistema}`,
+        `${tx.tipo_label} ${tx.tipo_individual}`,
+        torneoInfo.ubicacion    ? `${tx.ubicacion_label} ${torneoInfo.ubicacion}` : null,
+        torneoInfo.fecha_inicio ? `${tx.fecha_ini} ${formatearFecha(torneoInfo.fecha_inicio)}` : null,
+        torneoInfo.fecha_fin    ? `${tx.fecha_fin} ${formatearFecha(torneoInfo.fecha_fin)}` : null,
+        textoPuntos             ? `${labelPuntos} ${textoPuntos}` : null
+    ].filter(Boolean).join('\n');
+
+    const lineasInscripcion = [
+        `${tx.email_label} ${destinatario.email}`,
+        ...camposInscripcion.map(c => `${c.label} ${c.pendiente ? `${tx.pendiente} ⚠️` : c.valor}`)
+    ].join('\n');
+
     const textEmail = `
-${esNuevoUsuario ? tx.txt_invitacion : tx.txt_inscripcion} - ${torneoInfo.sistema}
+${esNuevoUsuario ? tx.txt_invitacion : tx.txt_inscripcion} - ${nombreSistema}
 
 ${destinatario.nombre},
 
@@ -213,16 +273,9 @@ ${esNuevoUsuario ? tx.txt_invitado : tx.txt_inscrito}
 ${'═'.repeat(39)}
 ${torneoInfo.nombre_torneo}
 ${'═'.repeat(39)}
-${tx.nombre_label} ${torneoInfo.nombre_torneo}
-${tx.sistema_label} ${torneoInfo.sistema}
-${tx.tipo_label} ${tx.tipo_individual}
-${torneoInfo.ubicacion    ? `${tx.ubicacion_label} ${torneoInfo.ubicacion}` : ''}
-${torneoInfo.fecha_inicio ? `${tx.fecha_ini} ${formatearFecha(torneoInfo.fecha_inicio)}` : ''}
-${torneoInfo.fecha_fin    ? `${tx.fecha_fin} ${formatearFecha(torneoInfo.fecha_fin)}` : ''}
+${lineasTorneo}
 
-${tx.email_label} ${destinatario.email}
-${tx.epoca_label} ${destinatario.epoca || tx.txt_epoca_pend}
-${tx.banda_label} ${destinatario.banda || tx.txt_banda_pend}
+${lineasInscripcion}
 
 ${tx.txt_acceso}
 ${esNuevoUsuario
@@ -230,16 +283,16 @@ ${esNuevoUsuario
     : `${tx.txt_paso1_exist(urlAcceso)}\n${tx.txt_paso2_exist(torneoInfo.nombre_torneo)}\n${tx.txt_paso3_exist}`
 }
 
-${torneoInfo.organizador ? `${tx.org_label} ${torneoInfo.organizador.nombre} — ${torneoInfo.organizador.email}` : tx.txt_contacto}
+${torneoInfo.organizador?.email ? `${tx.org_label} ${torneoInfo.organizador.nombre} — ${torneoInfo.organizador.email}` : tx.txt_contacto}
 
 Web: ${urlBase}
     `.trim();
 
     const mailOptions = {
         from:    `"Gestiona Tus Torneos" <${process.env.EMAIL_FROM}>`,
-        replyTo: process.env.EMAIL_USER,
+        replyTo: torneoInfo.organizador?.email || process.env.EMAIL_USER,
         to:      destinatario.email,
-        subject: tx.asunto(esNuevoUsuario, torneoInfo.sistema, torneoInfo.nombre_torneo),
+        subject: tx.asunto(esNuevoUsuario, nombreSistema, torneoInfo.nombre_torneo),
         html:    htmlEmail,
         text:    textEmail
     };

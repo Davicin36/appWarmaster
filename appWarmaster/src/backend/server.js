@@ -2,6 +2,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import multer from 'multer';
 
 // Cargar variables de entorno
 dotenv.config();
@@ -17,6 +18,7 @@ import torneosWarmasterRoutes from './routes/torneosWarmaster.js';
 import torneosFowRoutes from './routes/torneosFow.js';
 import torneosEpicRoutes from './routes/torneosEpic.js';
 import torneosDraculaRoutes from './routes/torneosDracula.js';
+import torneosMorheimRoutes from './routes/torneosMorheim.js';
 /*
 import torneosBoltRoutes from './routes/torneosBolt.js';
 */
@@ -131,6 +133,7 @@ app.use('/api/torneosWarmaster', torneosWarmasterRoutes)
 app.use('/api/torneosFow', torneosFowRoutes)
 app.use('/api/torneosEpic', torneosEpicRoutes)
 app.use('/api/torneosDracula', torneosDraculaRoutes)
+app.use('/api/torneosMorheim', torneosMorheimRoutes)
 /*
 app.use('/api/torneosBolt', torneosBoltRoutes)
 */
@@ -145,6 +148,40 @@ app.use((req, res) => {
     success: false,
     message: `Ruta ${req.method} ${req.path} no encontrada`
   });
+});
+
+// ==========================================
+// MANEJADOR GLOBAL DE ERRORES (multer, CORS, etc.)  ⬅️ AÑADIR TODO ESTE BLOQUE
+// ==========================================
+app.use((err, req, res) => {
+  // Errores de multer (campo de archivo incorrecto, tamaño excedido...)
+  if (err instanceof multer.MulterError) {
+    console.error(`❌ Multer en ${req.method} ${req.path}:`, err.code, err.field || '');
+
+    const mensajes = {
+      LIMIT_FILE_SIZE: 'El archivo supera el tamaño máximo permitido (16MB)',
+      LIMIT_UNEXPECTED_FILE: `Campo de archivo no esperado: "${err.field}"`,
+    };
+
+    return res.status(400).json({
+      success: false,
+      mensaje: mensajes[err.code] || err.message
+    });
+  }
+
+  // Errores del fileFilter ("Solo se permiten archivos PDF", etc.)
+  if (err?.message?.startsWith('Solo se permiten') || err?.message === 'Campo de archivo no reconocido') {
+    return res.status(400).json({ success: false, mensaje: err.message });
+  }
+
+  // CORS
+  if (err?.message === 'No permitido por CORS') {
+    return res.status(403).json({ success: false, mensaje: 'Origen no permitido' });
+  }
+
+  // Cualquier otro error no controlado
+  console.error(`❌ Error no controlado en ${req.method} ${req.path}:`, err);
+  res.status(500).json({ success: false, mensaje: 'Error interno del servidor' });
 });
 
 // ==========================================

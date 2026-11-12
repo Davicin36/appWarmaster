@@ -35,17 +35,19 @@ class TorneosDraculaApi {
         
         const errorData = await response.json().catch(() => ({}));
 
-       if (response.status !== 404) {
+        if (response.status !== 404) {
           console.error("❌ Error del servidor:", errorData);
         }
-      
-        throw new Error(errorData.error || errorData.message || `HTTP error! status: ${response.status}`);
+
+        const err = new Error(errorData.mensaje || errorData.error || errorData.message || `HTTP error! status: ${response.status}`);
+        err.status = response.status; // para distinguir un 404 sin depender del texto
+        throw err;
       }
       
       return await response.json();
     } catch (error) {
       
-      if (!error.message.includes('404') && !error.message.includes('HTTP error! status: 404')) {
+      if (error.status !== 404) {
         console.error('API Error:', error);
       }
       throw error;
@@ -87,7 +89,7 @@ class TorneosDraculaApi {
   async agregarOrganizador(torneoId, datos) {
     return this.request(`/${torneoId}/organizadores`, {
       method: 'POST',
-      body: JSON.stringify(datos)
+      body: datos
     });
   }
 
@@ -100,7 +102,7 @@ class TorneosDraculaApi {
   }
 
   async reenviarInvitacion(torneoId, organizadorId) {
-    return this.request(`${torneoId}/organizadores/${organizadorId}/reenviar`, {
+    return this.request(`/${torneoId}/organizadores/${organizadorId}/reenviar`, {
       method: 'POST'
     });
   }
@@ -147,23 +149,30 @@ class TorneosDraculaApi {
     });
   }
 
-  async reenviarInscripcionTodosJugadores (torneoId) {
-    return this.request (`/${torneoId}/reenviarInscripciontodosIndividual`, {
+  // Reenviar invitación a todos los jugadores del torneo
+  async reenviarInscripcionTodosJugadores(torneoId) {
+    return this.request(`/${torneoId}/jugadores/reenviarInvitacionTodos`, {
       method: 'POST'
-    })
+    });
   }
 
-  async reenviarInscripcionJugador (torneoId, jugadorId) {
-      return this.request(`/${torneoId}/jugadores/${jugadorId}/reenviarInvitacionInd`, {
-        method: 'POST'
-      })
-    }
+  // Reenviar invitación a un jugador (jugadorId = id de la inscripción)
+  async reenviarInscripcionJugador(torneoId, jugadorId) {
+    return this.request(`/${torneoId}/jugadores/${jugadorId}/reenviarInvitacionInd`, {
+      method: 'POST'
+    });
+  }
+
+  // Alias con el nombre que usan otras vistas
+  async reenviarInscripcionIndivivual(torneoId, jugadorId) {
+    return this.reenviarInscripcionJugador(torneoId, jugadorId);
+  }
 
   async actualizarPagoJugador(torneoId, jugadorId, pagado) {
     return this.request(`/${torneoId}/jugadores/${jugadorId}/pago`, {
       method: 'PATCH',
-      body: { pagado }
-    })
+      body: { pagado } // 'pagado' | 'pendiente'
+    });
   }
 
   async verificarPagos(torneoId) {
@@ -211,7 +220,7 @@ class TorneosDraculaApi {
   async registrarPartida(torneoId, partidaId, partida) {
     return this.request(`/${torneoId}/partidasTorneoDracula/${partidaId}`, {
       method: 'PUT',
-      body: JSON.stringify(partida)
+      body: partida
     });
   }
 
@@ -327,78 +336,73 @@ async enviarCorreoParticipantes(torneoId, datos) {
     }
   }
 
-  // ✅ NUEVO: Ver lista de ejército PDF en el navegador
-  async verListaPDFJugador(torneoId, jugadorId) {
-    const token = localStorage.getItem('token');
-    const url = `${this.baseURL}/${torneoId}/jugadores/${jugadorId}/lista-pdf`;
-    
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          ...(token && { 'Authorization': `Bearer ${token}` }),
-        },
-      });
+  // ==================
+  // LISTAS DE EJÉRCITO (públicas una vez empezado el torneo)
+  // jugadorId = usuarios.id (jugador_id)
+  // ==================
 
+  urlListaPDF(torneoId, jugadorId, ver = false) {
+    return `${this.baseURL}/${torneoId}/listasEjercitos-pdf/${jugadorId}${ver ? '?ver=1' : ''}`;
+  }
+
+  // Con token: antes de empezar el torneo el propio jugador y los organizadores
+  // también pueden ver la lista
+  cabecerasAuth() {
+    const token = localStorage.getItem('token');
+    return token ? { 'Authorization': `Bearer ${token}` } : {};
+  }
+
+  // Ver en el navegador. La ventana se abre antes de cualquier await
+  // para que el navegador no la bloquee como emergente.
+  async verListaPDFJugador(torneoId, jugadorId) {
+    const ventana = window.open('', '_blank');
+    if (!ventana) {
+      throw new Error('Por favor, permite ventanas emergentes para ver el PDF');
+    }
+
+    try {
+      const response = await fetch(this.urlListaPDF(torneoId, jugadorId, true), {
+        headers: this.cabecerasAuth()
+      });
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || errorData.message || 'Error al visualizar la lista');
+        throw new Error(errorData.mensaje || errorData.message || 'Error al visualizar la lista');
       }
-
-      // Obtener el blob del PDF
       const blob = await response.blob();
-      
-      // Crear URL temporal para el blob
       const pdfUrl = window.URL.createObjectURL(blob);
-      
-      // Abrir en nueva pestaña
-      const newWindow = window.open(pdfUrl, '_blank');
-      
-      if (!newWindow) {
-        throw new Error('Por favor, permite ventanas emergentes para ver el PDF');
-      }
-
-      // Limpiar URL después de 30 segundos
-      setTimeout(() => {
-        window.URL.revokeObjectURL(pdfUrl);
-      }, 30000);
-
+      ventana.location.href = pdfUrl;
+      setTimeout(() => window.URL.revokeObjectURL(pdfUrl), 60000);
       return { success: true };
     } catch (error) {
+      ventana.close();
       console.error('❌ Error al visualizar lista de ejército:', error);
       throw error;
     }
   }
 
-  // DESCARGAR lista de ejército PDF
+  // Método antiguo: mismo comportamiento que verListaPDFJugador
+  async verListaEjercito(torneoId, jugadorId) {
+    return this.verListaPDFJugador(torneoId, jugadorId);
+  }
+
+  // Descargar
   async descargarListaEjercito(torneoId, jugadorId) {
-    const token = localStorage.getItem('token');
-    const url = `${this.baseURL}/${torneoId}/listasEjercitos-pdf/${jugadorId}`;
-    
     try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          ...(token && { 'Authorization': `Bearer ${token}` }),
-        },
+      const response = await fetch(this.urlListaPDF(torneoId, jugadorId), {
+        headers: this.cabecerasAuth()
       });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Error al descargar la lista de ejército');
+        throw new Error(errorData.mensaje || errorData.message || 'Error al descargar la lista de ejército');
       }
 
       const blob = await response.blob();
-      
-      const contentDisposition = response.headers.get('Content-Disposition');
+
       let filename = `lista_ejercito_jugador_${jugadorId}.pdf`;
-      
-      if (contentDisposition) {
-        const filenameMatch = contentDisposition.match(/filename="?(.+?)"?$/);
-        if (filenameMatch && filenameMatch[1]) {
-          filename = filenameMatch[1];
-        }
-      }
+      const contentDisposition = response.headers.get('Content-Disposition');
+      const match = contentDisposition?.match(/filename="?([^"]+)"?/);
+      if (match?.[1]) filename = decodeURIComponent(match[1]);
 
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -412,43 +416,6 @@ async enviarCorreoParticipantes(torneoId, datos) {
       return { success: true, filename };
     } catch (error) {
       console.error('❌ Error al descargar lista de ejército:', error);
-      throw error;
-    }
-  }
-
-  // VER lista de ejército PDF (método antiguo, mantener por compatibilidad)
-  async verListaEjercito(torneoId, jugadorId) {
-    const token = localStorage.getItem('token');
-    const url = `${this.baseURL}/${torneoId}/listasEjercitos-pdf/${jugadorId}`;
-    
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          ...(token && { 'Authorization': `Bearer ${token}` }),
-        },
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Error al abrir la lista de ejército');
-      }
-
-      const blob = await response.blob();
-      const pdfUrl = window.URL.createObjectURL(blob);
-      const newWindow = window.open(pdfUrl, '_blank');
-      
-      if (!newWindow) {
-        throw new Error('Por favor, permite ventanas emergentes para ver el PDF');
-      }
-
-      setTimeout(() => {
-        window.URL.revokeObjectURL(pdfUrl);
-      }, 30000);
-
-      return { success: true };
-    } catch (error) {
-      console.error('❌ Error al ver lista de ejército:', error);
       throw error;
     }
   }

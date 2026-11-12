@@ -1,4 +1,4 @@
-// componentesEpic/inscripcionEpicIndividual.jsx
+// componentesDracula/InscripcionDraculaIndividual.jsx
 
 import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -28,6 +28,11 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
   const [error, setError] = useState("");
   const [loadingPdf, setLoadingPdf] = useState(false);
 
+  const userId = user?.id ?? user?.userId ?? null;
+
+  // Solo se puede inscribir o modificar con el torneo pendiente
+  const torneoCerrado = !!torneo?.estado && torneo.estado !== 'pendiente';
+
   // ==========================================
   // CARGAR INSCRIPCIÓN EXISTENTE (MODO EDICIÓN)
   // ==========================================
@@ -55,7 +60,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
           }
         } catch (err) {
           // 404 = no inscrito, es normal, no hacer nada
-          if (!err.message.includes('404')) {
+          if (err.status !== 404 && !err.message?.includes('404')) {
             console.error("❌ Error al cargar inscripción:", err);
             setError("No se pudo cargar tu inscripción");
           }
@@ -112,7 +117,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
   };
 
   const handleVerPDF = async () => {
-    if (!user?.id) {
+    if (!userId) {
       setError("No se pudo obtener tu ID de usuario");
       return;
     }
@@ -120,7 +125,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
     try {
       setLoadingPdf(true);
       setError("");
-      await torneosDraculaApi.verListaEjercito(torneoId, user.id);
+      await torneosDraculaApi.verListaPDFJugador(torneoId, userId);
     } catch (err) {
       console.error("❌ Error al ver PDF:", err);
       setError(err.message || "Error al abrir el PDF");
@@ -131,7 +136,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
   };
 
   const handleDescargarPDF = async () => {
-    if (!user?.id) {
+    if (!userId) {
       setError("No se pudo obtener tu ID de usuario");
       return;
     }
@@ -139,7 +144,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
     try {
       setLoadingPdf(true);
       setError("");
-      await torneosDraculaApi.descargarListaEjercito(torneoId, user.id);
+      await torneosDraculaApi.descargarListaEjercito(torneoId, userId);
     } catch (err) {
       console.error("❌ Error al descargar PDF:", err);
       setError(err.message || "Error al descargar el PDF");
@@ -154,16 +159,17 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
       return;
     }
 
-    if (!user?.id) {
+    if (!userId) {
       setError("No se pudo obtener tu ID de usuario");
       return;
     }
     
     try {
       setLoading(true);
-      const resultado = await torneosDraculaApi.eliminarJugadorTorneo(torneoId, user.id);
+      // El backend espera el id de usuario
+      const resultado = await torneosDraculaApi.eliminarJugadorTorneo(torneoId, userId);
 
-      if (resultado.success) {
+      if (resultado?.success) {
         alert("✅ Inscripción eliminada correctamente");
         navigate('/');
       }
@@ -180,8 +186,13 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
     setError("");
     
     // Validaciones
-    if (!user?.id) {
+    if (!userId) {
       setError("No hay usuario autenticado");
+      return;
+    }
+
+    if (torneoCerrado) {
+      setError("El torneo ya ha empezado: no se pueden hacer cambios en la inscripción");
       return;
     }
 
@@ -204,7 +215,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
         inscripcionData = new FormData();
         inscripcionData.append('nombre_banda', nombreBanda.trim()); // ✅ AGREGAR NOMBRE
         inscripcionData.append('banda', bandaSeleccionada);
-        inscripcionData.append('lista_banda', archivoPDF);
+        inscripcionData.append('lista_ejercito', archivoPDF);
       } else {
         inscripcionData = {
           nombre_banda: nombreBanda.trim(), // ✅ AGREGAR NOMBRE
@@ -216,14 +227,15 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
       
       if (modoEdicion) {
         resultado = await torneosDraculaApi.actualizarInscripcion(torneoId, inscripcionData);
-        alert("✅ ¡Inscripción actualizada con éxito!");
       } else {
         resultado = await torneosDraculaApi.inscribirse(torneoId, inscripcionData);
-        alert("✅ ¡Inscripción realizada con éxito!");
       }
-      
-      if (resultado.success) {
+
+      if (resultado?.success) {
+        alert(modoEdicion ? "✅ ¡Inscripción actualizada con éxito!" : "✅ ¡Inscripción realizada con éxito!");
         navigate('/');
+      } else {
+        setError(resultado?.mensaje || resultado?.message || "Error al procesar la inscripción");
       }
       
     } catch (err) {
@@ -248,9 +260,15 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
         {modoEdicion ? '✏️ Editar Inscripción' : '📝 Inscripción'}: {torneo?.nombre_torneo}
       </h1>
       
-      {modoEdicion && (
+      {modoEdicion && !torneoCerrado && (
         <div className="info-message">
           ℹ️ Editando tu inscripción actual
+        </div>
+      )}
+
+      {torneoCerrado && (
+        <div className="info-message">
+          🔒 El torneo ya ha empezado: tu inscripción no se puede modificar
         </div>
       )}
       
@@ -323,19 +341,19 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
               id="nombreEjercito"
               value={nombreBanda}
               onChange={(e) => setNombreBanda(e.target.value)}
-              placeholder="Ej: Fuerza Expedicionaria XXXIII"
+              placeholder="Ej: Los Jinetes de Tombstone"
               maxLength={100}
               required
               disabled={loading}
             />
             <small className="help-text">
-              💡 Dale un nombre personalizado a tu ejército (máx. 100 caracteres)
+              💡 Dale un nombre personalizado a tu banda (máx. 100 caracteres)
             </small>
           </div>
 
           {/* SELECCIÓN DE FACCIÓN */}
           <div className="form-group">
-            <label htmlFor="ejercito">:*</label>
+            <label htmlFor="ejercito">Banda:*</label>
             <select
               id="ejercito"
               value={bandaSeleccionada}
@@ -343,7 +361,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
               required
               disabled={loading}
             >
-              <option value="">-- Selecciona una facción --</option>
+              <option value="">-- Selecciona una banda --</option>
               {BANDAS_DRACULA.map((banda, index) => (
                 <option key={index} value={banda.nombre}>
                   {banda.nombre}
@@ -365,7 +383,7 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
                   📎 Lista actual: <strong>{pdfActual.nombre}</strong>
                 </p>
                 <p className="pdf-size">
-                  Tamaño: {(pdfActual.tamaño / 1024).toFixed(2)} KB
+                  Tamaño: {((pdfActual.tamaño || 0) / 1024).toFixed(2)} KB
                 </p>
               </div>
               
@@ -442,14 +460,14 @@ function InscripcionDraculaIndividual({ torneoId, torneo, user }) {
           <button 
             type="submit" 
             className="btn-primary" 
-            disabled={loading || !bandaSeleccionada || !nombreBanda.trim()}
+            disabled={loading || torneoCerrado || !bandaSeleccionada || !nombreBanda.trim()}
           >
             {loading 
               ? '⏳ Procesando...' 
               : (modoEdicion ? '✅ Guardar Cambios' : '✅ Inscribirme')}
           </button>
 
-          {modoEdicion && (
+          {modoEdicion && !torneoCerrado && (
             <button 
               type="button" 
               className="btn-danger" 

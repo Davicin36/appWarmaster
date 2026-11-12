@@ -15,6 +15,8 @@ export default defineConfig({
     },
   },
   server: {
+    host: true,                
+    allowedHosts: ['.devtunnels.ms'],
     proxy: {
       '/api': 'http://localhost:5000' // Ajusta al puerto de tu backend
     }

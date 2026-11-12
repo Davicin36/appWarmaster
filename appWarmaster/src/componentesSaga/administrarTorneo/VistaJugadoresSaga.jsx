@@ -12,9 +12,10 @@ import {
 
 import '@/estilos/vistasTorneos/vistaJugadores.css';
 
-const calcularPuntosTotales = (composicion, banda) => {
+// epoca: época del inscrito, para distinguir bandas con el mismo nombre (p.ej. GERMANOS)
+const calcularPuntosTotales = (composicion, banda, epoca = null) => {
     if (!composicion || Object.keys(composicion).length === 0) return 0;
-    const config = banda ? obtenerConfiguracionBanda(banda) : null;
+    const config = banda ? obtenerConfiguracionBanda(banda, epoca) : null;
     if (composicion.tiposTropaPersonalizados && config?.tiposTropaPersonalizados) {
         let total = 0;
         Object.keys(composicion.tiposTropaPersonalizados).forEach(idTropa => {
@@ -36,14 +37,16 @@ const calcularPuntosTotales = (composicion, banda) => {
     total += parseFloat(composicion.perros || 0);
     total += parseFloat(composicion.berserkers || 0);
     total += parseFloat(composicion.cerdos || 0);
+    total += parseFloat(composicion.legionarios || 0);
+    total += parseFloat(composicion.seguidores || 0);
     if (composicion.unidadesEspeciales) {
         Object.values(composicion.unidadesEspeciales).forEach(valor => { total += parseFloat(valor || 0); });
     }
     return total;
 };
 
-const calcularPuntosTotalesConWarlord = (composicion, banda) =>
-    calcularPuntosTotales(composicion, banda) + (composicion.warlordLegendario?.costePuntos || 0);
+const calcularPuntosTotalesConWarlord = (composicion, banda, epoca = null) =>
+    calcularPuntosTotales(composicion, banda, epoca) + (composicion.warlordLegendario?.costePuntos || 0);
 
 const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlord = false }) => {
     const { t } = useTranslation();
@@ -54,9 +57,10 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
 
     const warlord = composicion.warlordLegendario || null;
     const bandaFinal = warlord?.bandaDesbloqueada || banda;
-    const config = bandaFinal ? obtenerConfiguracionBanda(bandaFinal) : null;
-    const puntosEjercito = calcularPuntosTotales(composicion, bandaFinal);
-    const totalPuntosConWarlord = calcularPuntosTotalesConWarlord(composicion, bandaFinal);
+    const epocaInscrito = inscrito?.epoca || null;
+    const config = bandaFinal ? obtenerConfiguracionBanda(bandaFinal, epocaInscrito) : null;
+    const puntosEjercito = calcularPuntosTotales(composicion, bandaFinal, epocaInscrito);
+    const totalPuntosConWarlord = calcularPuntosTotalesConWarlord(composicion, bandaFinal, epocaInscrito);
 
     if (composicion.tiposTropaPersonalizados && config?.tiposTropaPersonalizados) {
         return (
@@ -145,7 +149,7 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                     if (value <= 0) return null;
                     let unidad = config?.unidadesEspeciales?.find(u => u.nombre === key);
                     if (!unidad && warlord) {
-                        const epocaTorneo = torneo?.epocas_disponibles || inscrito?.epoca;
+                        const epocaTorneo = inscrito?.epoca || torneo?.epocas_disponibles;
                         if (epocaTorneo) {
                             const ow = obtenerOpcionesWarlordLegendario(epocaTorneo, banda);
                             if (ow) {
@@ -163,6 +167,18 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                         </li>
                     );
                 })}
+                {Array.isArray(composicion.unidadesGratuitas) && composicion.unidadesGratuitas.map(key => {
+                    // Unidades gratuitas (no suman puntos), p.ej. Zabdai y Zabdas con Zenobia
+                    let unidad = config?.unidadesEspeciales?.find(u => (u.valor || u.nombre) === key);
+                    if (!unidad && warlord) {
+                        const ow = obtenerOpcionesWarlordLegendario(inscrito?.epoca || torneo?.epocas_disponibles, banda);
+                        const owActual = ow?.opciones.find(o => o.valor === warlord.valor);
+                        unidad = owActual?.unidadesEspecialesDesbloqueadas?.find(u => (u.valor || u.nombre) === key);
+                    }
+                    return <li key={`gratis-${key}`} className="unidad-legendaria">⭐ {(unidad?.nombre || key).trim()} 🎁</li>;
+                })}
+                {composicion.legionarios > 0 && <li>{getTropa('legionarios')}: {parseFloat(composicion.legionarios)}</li>}
+                {composicion.seguidores  > 0 && <li>{getTropa('seguidores')}: {parseFloat(composicion.seguidores)}</li>}
                 {composicion.guerreros   > 0 && <li>{getTropa('guerreros')}: {parseFloat(composicion.guerreros)}</li>}
                 {composicion.levas       > 0 && <li>{getTropa('levas')}: {parseFloat(composicion.levas)}</li>}
                 {composicion.mercenarios > 0 && <li>{getTropa('mercenarios')}: {parseFloat(composicion.mercenarios)}</li>}
@@ -171,6 +187,12 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
         </div>
     );
 };
+
+// El backend devuelve el texto en "mensaje" (antes en "message")
+const textoRespuesta = (r) => r?.mensaje || r?.message || '';
+
+const normalizarPago = (p) =>
+    p === 1 || p === '1' || p === true || p === 'pagado' ? 'pagado' : 'pendiente';
 
 function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugadores: propJugadores, equipos: propEquipos, onUpdate }) {
     const { torneoId: paramTorneoId } = useParams();
@@ -183,7 +205,11 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
     const [loading, setLoading] = useState(false);
     const [loadingPago, setLoadingPago] = useState({});
     const [loadingReenvio, setLoadingReenvio] = useState(false);
+    const [loadingPagosMasivo, setLoadingPagosMasivo] = useState(false);
     const [mostrarModalAnadir, setMostrarModalAnadir] = useState(false);
+
+    const esPendiente = torneo?.estado === 'pendiente';
+    const mostrarWarlord = Number(torneo?.unidades_legendarias) === 1;
 
     useEffect(() => {
         if (!propJugadores && !propEquipos) { cargarDatos(); }
@@ -191,12 +217,11 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
 
     useEffect(() => {
         if (propJugadores) {
-            setJugadores(propJugadores.map(j => ({
-                ...j,
-                pagado: j.pagado === 1 || j.pagado === '1' ? 'pagado' : 'pendiente'
-            })));
+            setJugadores(propJugadores.map(j => ({ ...j, pagado: normalizarPago(j.pagado) })));
         }
-        if (propEquipos) setEquipos(propEquipos);
+        if (propEquipos) {
+            setEquipos(propEquipos.map(e => ({ ...e, pagado: normalizarPago(e.pagado) })));
+        }
     }, [propJugadores, propEquipos]);
 
     const cargarDatos = async () => {
@@ -205,14 +230,11 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
             if (tipoTorneo === 'Individual') {
                 const data = await torneosSagaApi.obtenerJugadoresTorneo(torneoId);
                 const jugadoresArray = Array.isArray(data) ? data : data.data || [];
-                setJugadores(jugadoresArray.map(jugador => ({
-                    ...jugador,
-                    pagado: jugador.pagado === 1 || jugador.pagado === '1' ? 'pagado' : 'pendiente'
-                })));
+                setJugadores(jugadoresArray.map(jugador => ({ ...jugador, pagado: normalizarPago(jugador.pagado) })));
             } else if (tipoTorneo === 'Por equipos') {
                 const response = await torneosSagaApi.obtenerEquiposTorneo(torneoId);
                 const equiposData = response.data || response || [];
-                setEquipos(Array.isArray(equiposData) ? equiposData : []);
+                setEquipos((Array.isArray(equiposData) ? equiposData : []).map(e => ({ ...e, pagado: normalizarPago(e.pagado) })));
             }
         } catch (error) {
             console.error(`${t('comun.error_datos')}:`, error);
@@ -257,7 +279,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
             if (onUpdate) onUpdate();
         } catch (error) {
             console.error(`${t('comun.error')}:`, error);
-            alert(`❌ ${t('vista_jugadores.error_actualizar')} ${error.response?.data?.error || error.message}`);
+            alert(`❌ ${t('vista_jugadores.error_actualizar')} ${error.message}`);
         } finally {
             setLoadingPago(prev => ({ ...prev, [`equipo-${equipoId}`]: false }));  // ← template literal fuera de t()
         }
@@ -299,15 +321,17 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
         try {
             setLoadingReenvio(true);
             const response = await torneosSagaApi.reenviarInscripcionTodosEquipos(torneoId);
-            if (response.success) {
-                const { totales } = response.data;
+            if (response?.success) {
+                const totales = response.data?.totales || {};
                 alert(
-                    `✅ ${response.message}\n\n` +
+                    `✅ ${textoRespuesta(response)}\n\n` +
                     `📊 ${t('vista_jugadores.resumen_general')}\n` +
                     `🏆 ${t('vista_jugadores.equipos')}: ${totalEquipos}\n` +
-                    `📧 ${t('vista_jugadores.email_enviado')}: ${totales.emailsEnviados}\n` +
-                    `❌ ${t('vista_jugadores.email_fallo')}: ${totales.emailsFallidos}`
+                    `📧 ${t('vista_jugadores.email_enviado')}: ${totales.emailsEnviados ?? 0}\n` +
+                    `❌ ${t('vista_jugadores.email_fallo')}: ${totales.emailsFallidos ?? 0}`
                 );
+            } else {
+                alert(`❌ ${textoRespuesta(response) || t('comun.error')}`);
             }
         } catch (error) {
             console.error(`${t('comun.error')}:`, error);
@@ -323,7 +347,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
         try {
             setLoadingReenvio(true);
             const response = await torneosSagaApi.reenviarInscripcionEquipo(torneoId, equipo.id);
-            if (response.success) alert(`✅ ${response.message}`);
+            alert(response?.success ? `✅ ${textoRespuesta(response)}` : `❌ ${textoRespuesta(response) || t('comun.error')}`);
         } catch (error) {
             console.error(`${t('comun.error')}:`, error);
             alert(`❌ ${t('comun.error')}: ${error.message}`);
@@ -338,7 +362,16 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
         try {
             setLoadingReenvio(true);
             const response = await torneosSagaApi.reenviarInscripcionTodosJugadores(torneoId);
-            if (response.success) alert(`✅ ${response.message}`);
+            if (response?.success) {
+                const totales = response.data?.totales || {};
+                alert(
+                    `✅ ${textoRespuesta(response)}\n\n` +
+                    `📧 ${t('vista_jugadores.email_enviado')}: ${totales.enviados ?? 0}\n` +
+                    `❌ ${t('vista_jugadores.email_fallo')}: ${totales.fallidos ?? 0}`
+                );
+            } else {
+                alert(`❌ ${textoRespuesta(response) || t('comun.error')}`);
+            }
         } catch (error) {
             console.error(`${t('comun.error')}:`, error);
             alert(`❌ ${t('comun.error')}: ${error.message}`);
@@ -349,11 +382,12 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
 
     const reenviarInvitacionIndividual = async (jugador) => {
         if (!jugador || !jugador.id) { alert(`❌ ${t('comun.no_datos_participantes')}`); return; }
-        if (!window.confirm(`${t('vista_jugadores.reenvio_jugador')} "${jugador.jugador_nombre} ${jugador.jugador_apellidos}"?`)) return;
+        if (!window.confirm(`${t('vista_jugadores.reenvio_jugador')} "${`${jugador.jugador_nombre || ''} ${jugador.jugador_apellidos || ''}`.trim()}"?`)) return;
         try {
             setLoadingReenvio(true);
+            // jugador.id = id de la inscripción (es lo que espera el backend)
             const response = await torneosSagaApi.reenviarInscripcionJugador(torneoId, jugador.id);
-            if (response.success) alert(`✅ ${response.message}`);
+            alert(response?.success ? `✅ ${textoRespuesta(response)}` : `❌ ${textoRespuesta(response) || t('comun.error')}`);
         } catch (error) {
             console.error(`${t('comun.error')}:`, error);
             alert(`❌ ${t('comun.error')}: ${error.message}`);
@@ -368,30 +402,38 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
             if (pendientes.length === 0) { alert(`✅ ${t('vista_jugadores.confirmar_todos_pagados_jug')}`); return; }
             if (!window.confirm(`${t('vista_jugadores.marcar_pagados')} ${pendientes.length} ${t('vista_jugadores.jugadores_pendientes')}?`)) return;
             try {
-                setLoading(true);
-                await Promise.all(pendientes.map(j => torneosSagaApi.actualizarPagoJugador(torneoId, j.id, 'pagado')));
-                setJugadores(prev => prev.map(j => ({ ...j, pagado: 'pagado' })));
+                setLoadingPagosMasivo(true);
+                const res = await Promise.allSettled(pendientes.map(j => torneosSagaApi.actualizarPagoJugador(torneoId, j.id, 'pagado')));
+                const ok = pendientes.filter((_, i) => res[i].status === 'fulfilled').map(j => j.id);
+                setJugadores(prev => prev.map(j => ok.includes(j.id) ? { ...j, pagado: 'pagado' } : j));
                 if (onUpdate) onUpdate();
-                alert(`✅ ${pendientes.length} ${t('comun.pagos_confirmados')}`);
+                const fallidos = pendientes.length - ok.length;
+                alert(fallidos === 0
+                    ? `✅ ${ok.length} ${t('comun.pagos_confirmados')}`
+                    : `⚠️ ${ok.length} ${t('comun.pagos_confirmados')} — ❌ ${fallidos} ${t('comun.error')}`);
             } catch (error) {
                 alert(`❌ ${t('comun.error')}: ${error.message}`);
             } finally {
-                setLoading(false);
+                setLoadingPagosMasivo(false);
             }
         } else {
             const pendientes = equipos.filter(e => e.pagado !== 'pagado');
             if (pendientes.length === 0) { alert(`✅ ${t('vista_jugadores.confirmar_todos_pagados_eq')}`); return; }
             if (!window.confirm(`${t('vista_jugadores.marcar_pagados')} ${pendientes.length} ${t('vista_jugadores.equipos_pendientes')}?`)) return;
             try {
-                setLoading(true);
-                await Promise.all(pendientes.map(e => torneosSagaApi.actualizarPagoEquipo(torneoId, e.id, 'pagado')));
-                setEquipos(prev => prev.map(e => ({ ...e, pagado: 'pagado' })));
+                setLoadingPagosMasivo(true);
+                const res = await Promise.allSettled(pendientes.map(e => torneosSagaApi.actualizarPagoEquipo(torneoId, e.id, 'pagado')));
+                const ok = pendientes.filter((_, i) => res[i].status === 'fulfilled').map(e => String(e.id));
+                setEquipos(prev => prev.map(e => ok.includes(String(e.id)) ? { ...e, pagado: 'pagado' } : e));
                 if (onUpdate) onUpdate();
-                alert(`✅ ${pendientes.length} ${t('comun.pagos_confirmados')}`);
+                const fallidos = pendientes.length - ok.length;
+                alert(fallidos === 0
+                    ? `✅ ${ok.length} ${t('comun.pagos_confirmados')}`
+                    : `⚠️ ${ok.length} ${t('comun.pagos_confirmados')} — ❌ ${fallidos} ${t('comun.error')}`);
             } catch (error) {
                 alert(`❌ ${t('comun.error')}: ${error.message}`);
             } finally {
-                setLoading(false);
+                setLoadingPagosMasivo(false);
             }
         }
     };
@@ -409,7 +451,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
             <div className="vista-jugadores">
                 <div className="header-jugadores-con-boton">
                     <h2>👥 {t('vista_jugadores.jugadores_inscritos')} ({jugadores.length})</h2>
-                    {torneo?.estado === 'pendiente' && (
+                    {esPendiente && (
                         <>
                             <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
                                 {t('vista_jugadores.invitar_jugador')}
@@ -417,8 +459,8 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                             <button className="btn-secondary-small" onClick={reenviarInvitacionTodosJugadores} disabled={loadingReenvio}>
                                 {loadingReenvio ? `⏳ ${t('vista_jugadores.enviando')}` : `📧 ${t('vista_jugadores.reenviar_invitaciones')}`}
                             </button>
-                            <button className="btn-secondary-small" onClick={confirmarTodosLosPagos} disabled={loading}>
-                                {loading ? `⏳ ${t('vista_jugadores.procesando')}` : `💰 ${t('vista_jugadores.confirmar_pagos')}`}
+                            <button className="btn-secondary-small" onClick={confirmarTodosLosPagos} disabled={loadingPagosMasivo}>
+                                {loadingPagosMasivo ? `⏳ ${t('vista_jugadores.procesando')}` : `💰 ${t('vista_jugadores.confirmar_pagos')}`}
                             </button>
                         </>
                     )}
@@ -427,9 +469,11 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                 {jugadores.length === 0 ? (
                     <div className="empty-message">
                         <p>📭 {t('vista_jugadores.sin_jugadores')}</p>
-                        <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
-                            ➕ {t('vista_jugadores.invitar_primer_jugador')}
-                        </button>
+                        {esPendiente && (
+                            <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
+                                ➕ {t('vista_jugadores.invitar_primer_jugador')}
+                            </button>
+                        )}
                     </div>
                 ) : (
                     <div className="tabla-jugadores-container">
@@ -444,7 +488,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                                     <th>{t('vista_clasificacion.faccion')}</th>
                                     <th>{t('vista_jugadores.composicion')}</th>
                                     <th>{t('vista_jugadores.pago')}</th>
-                                    {torneo?.estado === 'pendiente' && <th>{t('vista_jugadores.acciones')}</th>}
+                                    {esPendiente && <th>{t('vista_jugadores.acciones')}</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -478,14 +522,14 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                                                 )}
                                             </td>
                                             <td>
-                                                <MostrarComposicion composicion={composicion} banda={bandaFinal} mostrarWarlord={torneo?.unidades_legendarias === 1} />
+                                                <MostrarComposicion composicion={composicion} torneo={torneo} inscrito={jugador} banda={bandaFinal} mostrarWarlord={mostrarWarlord} />
                                             </td>
                                             <td>
                                                 <button onClick={() => cambiarEstadoPagoJugador(jugador.id, jugador.pagado)} className={`btn-pago ${isPagado ? 'pagado' : 'pendiente'}`} disabled={isLoadingPago}>
                                                     {isLoadingPago ? '⏳' : (isPagado ? `✅ ${t('botones.pagado')}` : `⏰ ${t('botones.pendiente')}`)}
                                                 </button>
                                             </td>
-                                            {torneo?.estado === 'pendiente' && (
+                                            {esPendiente && (
                                                 <td>
                                                     <button className="btn-secondary-small" onClick={() => reenviarInvitacionIndividual(jugador)} disabled={loadingReenvio} style={{ marginRight: '5px' }}>
                                                         {loadingReenvio ? '⏳' : '📧'}
@@ -506,7 +550,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                 {mostrarModalAnadir && (
                     <div className="modal-overlay" onClick={() => setMostrarModalAnadir(false)}>
                         <div className="modal-content-anadir" onClick={(e) => e.stopPropagation()}>
-                            <AnadirParticipantesTorneos torneoId={torneoId}
+                            <AnadirParticipantesTorneos torneoId={torneoId} sistema="SAGA"
                                 onClose={() => setMostrarModalAnadir(false)}
                                 onSuccess={async () => { setMostrarModalAnadir(false); await cargarDatos(); if (onUpdate) onUpdate(); }} />
                         </div>
@@ -520,7 +564,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
         <div className="vista-jugadores">
             <div className="header-jugadores-con-boton">
                 <h2>👥 {t('vista_jugadores.equipos')} ({equipos.length})</h2>
-                {torneo?.estado === 'pendiente' && (
+                {esPendiente && (
                     <>
                         <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)} disabled={loadingReenvio}>
                             {t('vista_jugadores.invitar_primer_equipo')}
@@ -528,8 +572,8 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                         <button className="btn-secondary-small" onClick={reenviarTodasLasInvitaciones} disabled={loadingReenvio}>
                             {loadingReenvio ? `⏳ ${t('vista_jugadores.enviando')}` : `📧 ${t('vista_jugadores.reenviar_invitaciones')}`}
                         </button>
-                        <button className="btn-secondary-small" onClick={confirmarTodosLosPagos} disabled={loading}>
-                            {loading ? `⏳ ${t('vista_jugadores.procesando')}` : `💰 ${t('vista_jugadores.confirmar_pagos')}`}
+                        <button className="btn-secondary-small" onClick={confirmarTodosLosPagos} disabled={loadingPagosMasivo}>
+                            {loadingPagosMasivo ? `⏳ ${t('vista_jugadores.procesando')}` : `💰 ${t('vista_jugadores.confirmar_pagos')}`}
                         </button>
                     </>
                 )}
@@ -538,9 +582,11 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
             {equipos.length === 0 ? (
                 <div className="empty-message">
                     <p>📭 {t('vista_jugadores.no_equipos')}</p>
-                    <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
-                        ➕ {t('vista_jugadores.invitar_primer_equipo')}
-                    </button>
+                    {esPendiente && (
+                        <button className="btn-primary" onClick={() => setMostrarModalAnadir(true)}>
+                            ➕ {t('vista_jugadores.invitar_primer_equipo')}
+                        </button>
+                    )}
                 </div>
             ) : (
                 <div className="grid-equipos-admin">
@@ -552,7 +598,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                                 <div className="equipo-header-admin">
                                     <h3>🏆 {equipo.nombre_equipo}</h3>
                                     <span className="badge-capitan-admin">
-                                        👑 {equipo.capitan_nombre} {equipo.capitan_apellidos} {equipo.capitan_alias && `(${equipo.capitan_alias})`}
+                                        👑 {equipo.capitan_nombre} {equipo.capitan_apellidos} {equipo.capitan_alias ? `(${equipo.capitan_alias})` : ''}
                                     </span>
                                 </div>
                                 <div className="equipo-miembros-admin">
@@ -566,7 +612,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                                                     <li key={idx} className="miembro-item-admin">
                                                         <div className="miembro-header-admin">
                                                             <span className="miembro-nombre-admin">
-                                                                {miembro.es_capitan && '👑 '}{miembro.nombre} {miembro.alias && `(${miembro.alias})`}
+                                                                {miembro.es_capitan ? '👑 ' : ''}{miembro.nombre} {miembro.alias && `(${miembro.alias})`}
                                                             </span>
                                                             <span className="miembro-epoca-banda-admin">
                                                                 {miembro.epoca ? getEpoca(miembro.epoca) : '-'} - {miembro.faccion ? getBanda(miembro.faccion) : '-'}
@@ -575,7 +621,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                                                                 )}
                                                             </span>
                                                         </div>
-                                                        <MostrarComposicion composicion={miembro.composicion} banda={bandaFinal} epoca={miembro.epoca} mostrarWarlord={torneo?.unidades_legendarias === 1} />
+                                                        <MostrarComposicion composicion={miembro.composicion} torneo={torneo} inscrito={miembro} banda={bandaFinal} mostrarWarlord={mostrarWarlord} />
                                                     </li>
                                                 );
                                             })}
@@ -588,7 +634,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
                                     <button onClick={() => cambiarEstadoPagoEquipo(equipo.id, equipo.pagado)} className={`btn-pago ${isPagado ? 'pagado' : 'pendiente'}`} disabled={isLoadingPago}>
                                         {isLoadingPago ? '⏳' : (isPagado ? `✅ ${t('botones.pagado')}` : `⏰ ${t('botones.pendiente')}`)}
                                     </button>
-                                    {torneo?.estado === 'pendiente' && (
+                                    {esPendiente && (
                                         <>
                                             <button className="btn-primary" onClick={() => reenviarInvitacionEquipo(equipo)} disabled={loadingReenvio}>
                                                 {loadingReenvio ? '⏳' : `📧 ${t('botones.reenviar_invitacion')}`}
@@ -608,7 +654,7 @@ function VistaJugadoresSaga({ torneoId: propTorneoId, torneo, tipoTorneo, jugado
             {mostrarModalAnadir && (
                 <div className="modal-overlay" onClick={() => setMostrarModalAnadir(false)}>
                     <div className="modal-content-anadir" onClick={(e) => e.stopPropagation()}>
-                        <AnadirParticipantesTorneos torneoId={torneoId}
+                        <AnadirParticipantesTorneos torneoId={torneoId} sistema="SAGA"
                             onClose={() => setMostrarModalAnadir(false)}
                             onSuccess={async () => { setMostrarModalAnadir(false); await cargarDatos(); if (onUpdate) onUpdate(); }} />
                     </div>

@@ -42,6 +42,10 @@ class EloSystem {
     } else if (ganador === 2) {
       resultado1 = 0;   resultado2 = 1;
       descripcion1 = 'derrota';  descripcion2 = 'victoria';
+    } else if (ganador === -1) {
+      // Derrota de ambos (Mordheim): cada uno puntúa como derrota frente al otro
+      resultado1 = 0;   resultado2 = 0;
+      descripcion1 = 'derrota';  descripcion2 = 'derrota';
     } else {
       resultado1 = 0.5; resultado2 = 0.5;
       descripcion1 = 'empate';   descripcion2 = 'empate';
@@ -126,7 +130,7 @@ async function actualizarEloJugador(connRanking, jugadorId, temporadaId, sistema
 function crearStatsVacias(sistemaJuego) {
   if (sistemaJuego === 'saga') return { epocas: {}, facciones: {} };
   if (sistemaJuego === 'fow')  return { ejercitos: {}, epocas: {} };
-  return { ejercitos: {} }; // warmaster / epic
+  return { ejercitos: {} }; // warmaster / epic / mordheim (bandas)
 }
 
 function sumar(obj, clave) {
@@ -265,7 +269,7 @@ async function guardarEstadisticas(connRanking, estadisticasJugadores, temporada
       epocasMerged    = fusionar(epocasMerged, stats.epocas);
       faccionesMerged = fusionar(faccionesMerged, stats.ejercitos);
     } else {
-      epocasMerged    = {}; // warmaster / epic no tienen época
+      epocasMerged    = {}; // warmaster / epic / mordheim no tienen época
       faccionesMerged = fusionar(faccionesMerged, stats.ejercitos);
     }
 
@@ -314,6 +318,13 @@ export async function actualizarEloAutomatico(connTorneos, connRanking, torneoId
 
   const sistemaJuego = torneo[0].sistema.toLowerCase();
   const tablas = obtenerTablas(sistemaJuego);
+  // Mordheim: el sistema se llama "mordheim" pero las tablas son *_morheim
+  // (por si tablasJuegos.js no tiene la correspondencia)
+  if (sistemaJuego === 'mordheim') {
+    tablas.partidas = 'partidas_morheim';
+    tablas.jugadorTorneo = 'jugador_torneo_morheim';
+    tablas.clasificacion = 'clasificacion_jugadores_morheim';
+  }
 
   // 2. Las DOS temporadas donde va el resultado
   //    - Anual: según la FECHA DEL TORNEO (15/09 → 14/09)
@@ -379,6 +390,19 @@ export async function actualizarEloAutomatico(connTorneos, connRanking, torneoId
       LEFT JOIN ${tablas.jugadorTorneo} jt2 ON p.jugador2_id = jt2.id
       WHERE p.torneo_id = ? AND p.resultado_confirmado = 1
       ORDER BY p.ronda, p.mesa`;
+  } else if (sistemaJuego === 'mordheim') {
+    // Las partidas guardan jugador_torneo_morheim.id; la "facción" es la banda
+    queryPartidas = `
+      SELECT
+        p.id, p.es_bye,
+        jt1.jugador_id AS jugador1_id, jt2.jugador_id AS jugador2_id,
+        p.resultado_pm AS resultado,
+        jt1.banda AS ejercito_j1, jt2.banda AS ejercito_j2
+      FROM ${tablas.partidas} p
+      INNER JOIN ${tablas.jugadorTorneo} jt1 ON p.jugador1_id = jt1.id
+      LEFT JOIN ${tablas.jugadorTorneo} jt2 ON p.jugador2_id = jt2.id
+      WHERE p.torneo_id = ? AND p.resultado_confirmado = 1
+      ORDER BY p.ronda, p.mesa`;
   } else {
     throw new Error(`Sistema de juego no soportado: ${sistemaJuego}`);
   }
@@ -422,6 +446,7 @@ export async function actualizarEloAutomatico(connTorneos, connRanking, torneoId
     if (partida.resultado === 'victoria_j1') ganador = 1;
     else if (partida.resultado === 'victoria_j2') ganador = 2;
     else if (partida.resultado === 'empate') ganador = 0;
+    else if (partida.resultado === 'derrota_ambos') ganador = -1; // Mordheim
     else {
       console.warn(`⚠️  Partida ${partida.id}: resultado desconocido (${partida.resultado})`);
       continue;

@@ -53,6 +53,17 @@ import VistaInformacionPublicaDracula from '../componentesDracula/verTorneo/Vist
 import VistaEmparejamientosPublicaDracula from '../componentesDracula/verTorneo/VistaEmparejamientosPublicaDracula';
 import VistaClasificacionPublicaDracula from '../componentesDracula/verTorneo/VistaClasificacionPublicaDracula';
 
+//  MORDHEIM - Importar todas las vistas
+
+import VistaGeneralMorheim from '../componentesMorheim/administrarTorneo/VistaGeneralMorheim';
+import VistaJugadoresMorheim from '../componentesMorheim/administrarTorneo/VistaJugadoresMorheim';
+import VistaEmparejamientosMorheim from '../componentesMorheim/administrarTorneo/VistaEmparejamientosMorheim';
+import VistaClasificacionMorheim from '../componentesMorheim/administrarTorneo/VistaClasificacionMorheim';
+
+import VistaInformacionPublicaMorheim from '../componentesMorheim/verTorneo/VistaInformacionPublicaMorheim'
+import VistaEmparejamientosPublicaMorheim from '../componentesMorheim/verTorneo/VistaEmparejamientosPublicaMorheim';
+import VistaClasificacionPublicaMorheim from '../componentesMorheim/verTorneo/VistaClasificacionPublicaMorheim';
+
 // BOLT ACTION- Importar todas las vistas
 /*
 import VistaGeneralBolt from '../componentesBolt/administrarTorneo/VistaGeneralBolt;
@@ -98,7 +109,12 @@ export const REGISTRO_VISTAS_TORNEOS = {
         emparejamientos: VistaEmparejamientosDracula,
         clasificacion: VistaClasificacionPublicaDracula
     },
-
+    "MORDHEIM": {
+        general: VistaGeneralMorheim,
+        jugadores: VistaJugadoresMorheim,
+        emparejamientos: VistaEmparejamientosMorheim,
+        clasificacion: VistaClasificacionMorheim
+    },
     /*
     "BOLT": {
         general: VistaGeneralBolt,
@@ -137,6 +153,11 @@ export const REGISTRO_VISTAS_PUBLICAS = {
         informacion: VistaInformacionPublicaDracula,
         emparejamientos: VistaEmparejamientosPublicaDracula,
         clasificacion: VistaClasificacionPublicaDracula
+    },
+    "MORDHEIM": {
+        informacion: VistaInformacionPublicaMorheim,
+        emparejamientos: VistaEmparejamientosPublicaMorheim,
+        clasificacion: VistaClasificacionPublicaMorheim
     },
     /*
     "BOLT": {

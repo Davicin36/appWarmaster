@@ -39,7 +39,7 @@ class TorneosSagaApi {
           console.error("❌ Error del servidor:", errorData);
         }
       
-        throw new Error(errorData.error || errorData.message || `HTTP error! status: ${response.status}`);
+        throw new Error(errorData.mensaje || errorData.error || errorData.message || `HTTP error! status: ${response.status}`);
       }
       
       return await response.json();
@@ -113,7 +113,7 @@ class TorneosSagaApi {
 
   async reenviarInvitacion(torneoId, organizadorId) {
     const lang = localStorage.getItem('i18nextLng') || 'es';
-    return this.request(`${torneoId}/organizadores/${organizadorId}/reenviar`, {
+    return this.request(`/${torneoId}/organizadores/${organizadorId}/reenviar`, {
       method: 'POST',
       body: { lang }
     });
@@ -172,19 +172,25 @@ class TorneosSagaApi {
 
   async reenviarInscripcionTodosJugadores (torneoId) {
     const lang = localStorage.getItem('i18nextLng') || 'es';
-    return this.request (`/${torneoId}/reenviarTodosJugadores`, {
+    return this.request(`/${torneoId}/jugadores/reenviarInvitacionTodos`, {
       method: 'POST',
       body: { lang }
     })
   }
 
-  async reenviarInscripcionIndivivual (torneoId, jugadorId) {
+  // jugadorId = id de la inscripción (jugador_torneo_saga.id)
+  async reenviarInscripcionJugador(torneoId, jugadorId) {
     const lang = localStorage.getItem('i18nextLng') || 'es';
-      return this.request(`/${torneoId}/jugadores/${jugadorId}/reenviarInvitacionInd`, {
-        method: 'POST',
-        body: { lang }
-      })
-    }
+    return this.request(`/${torneoId}/jugadores/${jugadorId}/reenviarInvitacionInd`, {
+      method: 'POST',
+      body: { lang }
+    });
+  }
+
+  // Alias con el nombre antiguo
+  async reenviarInscripcionIndivivual(torneoId, jugadorId) {
+    return this.reenviarInscripcionJugador(torneoId, jugadorId);
+  }
 
   async actualizarPagoJugador (torneoId, jugadorId, pagado){
     return this.request(`/${torneoId}/jugadores/${jugadorId}/pago`, {
@@ -208,7 +214,7 @@ class TorneosSagaApi {
     const lang = localStorage.getItem('i18nextLng') || 'es';
       return this.request(`/${torneoId}/actualizarInscripcionEquipo`, {
           method: 'PUT',
-          body: { datosInscripcion, lang }
+          body: { ...datosInscripcion, lang }
       });
   }
 
@@ -379,11 +385,11 @@ async guardarEmparejamientosEquipos(torneoId, emparejamientos, ronda) {
     });
   }
 
-async actualizarPrimerJugador (torneoId, jugadorId, partidaId ){
-  return this.request (`/${torneoId}/partidasTorneoSaga/${partidaId}/primer-jugador`, {
-    method: 'PUT ',
-    body: { jugador_id: jugadorId }
-  })
+async actualizarPrimerJugador(torneoId, jugadorId, partidaId) {
+  return this.request(`/${torneoId}/partidasTorneoSaga/${partidaId}/primer-jugador/${jugadorId}`, {
+    method: 'PUT',
+    body: { jugadorId, jugador_id: jugadorId } // el backend lee jugadorId
+  });
 }
 
  async eliminarPartida(partidaId, torneoId) {

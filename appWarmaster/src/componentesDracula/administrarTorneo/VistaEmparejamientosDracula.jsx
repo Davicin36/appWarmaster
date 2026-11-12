@@ -16,7 +16,6 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
     const [torneo, setTorneo] = useState(null);
     const [jugadores, setJugadores] = useState([]);
     const [emparejamientos, setEmparejamientos] = useState([]);
-    const [partidasGuardadas, setPartidasGuardadas] = useState([]);
     const [todasLasPartidas, setTodasLasPartidas] = useState([]);
     const [rondasExpandidas, setRondasExpandidas] = useState({});
 
@@ -35,6 +34,29 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
     const [emparejamientoEditando, setEmparejamientoEditando] = useState(null);
     const [modalEdicionAbierto, setModalEdicionAbierto] = useState(false);
 
+    // ── Datos de cada jugador en la previsualización / edición de emparejamientos ──
+    // Se buscan en la lista de inscritos (por usuario o por inscripción) y se completan con lo que traiga el emparejamiento
+    const infoJugador = (obj, id) => {
+        const clave = Number(id ?? obj?.jugador_id ?? obj?.id);
+        const inscrito = jugadores.find(j => Number(j.jugador_id) === clave) ||
+                         jugadores.find(j => Number(j.id) === clave) || null;
+        if (!inscrito && !obj) return null;
+        return { ...(obj || {}), ...(inscrito || {}) };
+    };
+    const nombreJugador = (j) => {
+        if (!j) return '';
+        const n = [j.jugador_nombre || j.nombre, j.jugador_apellidos || j.apellidos].filter(Boolean).join(' ');
+        return j.nombre_alias ? `${n} "${j.nombre_alias}"` : n;
+    };
+    const valido = (v) => v && v !== '-';
+    const FichaPreview = ({ jugador }) => (
+        <div className="jugador">
+            <div className="nombre">{nombreJugador(jugador)}</div>
+            {valido(jugador?.banda) && <div className="faccion">⚔️ {jugador.banda}</div>}
+            {valido(jugador?.club) && <div className="faccion">🏛️ {jugador.club}</div>}
+        </div>
+    );
+
     useEffect(() => {
         const token = localStorage.getItem('token');
         if (token) {
@@ -50,10 +72,16 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
         }
     }, []);
 
+    // Organizador = creador o coorganizador (es_coorganizador viene del backend)
     useEffect(() => {
-        if (torneo?.created_by && usuarioActual?.id) {
-            setEsOrganizador(torneo.created_by === usuarioActual.id);
+        if (!torneo || !usuarioActual?.id) {
+            setEsOrganizador(false);
+            return;
         }
+        setEsOrganizador(
+            Number(torneo.created_by) === Number(usuarioActual.id) ||
+            Number(torneo.es_coorganizador) === 1
+        );
     }, [torneo, usuarioActual]);
 
     useEffect(() => {
@@ -75,11 +103,8 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
             const dataJugadores = responseJugadores.data || responseJugadores || [];
             setJugadores(Array.isArray(dataJugadores) ? dataJugadores : []);
 
+            // Una sola carga pública con todas las rondas (la ronda actual se saca de aquí)
             await cargarTodasLasPartidas(dataTorneo.id);
-
-            if (dataTorneo.ronda_actual) {
-                await cargarPartidasRonda(dataTorneo.id, dataTorneo.ronda_actual);
-            }
         } catch (err) {
             console.error('Error al cargar datos:', err);
             setError('No se pudieron cargar los datos del torneo');
@@ -90,33 +115,46 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
 
     const cargarTodasLasPartidas = async (tId = torneoId) => {
         try {
+            setCargandoPartidas(true);
             const response = await torneosDraculaApi.obtenerPartidasTorneo(tId);
             const partidas = response?.data || response || [];
             setTodasLasPartidas(Array.isArray(partidas) ? partidas : []);
         } catch (err) {
             console.error('Error al cargar todas las partidas:', err);
             setTodasLasPartidas([]);
-        }
-    };
-
-    const cargarPartidasRonda = async (tId, ronda) => {
-        const idFinal = tId ?? torneoId;
-        const rondaFinal = ronda ?? torneo?.ronda_actual;
-
-        if (!idFinal || !rondaFinal) return;
-
-        try {
-            setCargandoPartidas(true);
-            const response = await torneosDraculaApi.obtenerEmparejamientosIndividuales(idFinal, rondaFinal);
-            const partidas = response?.data || response || [];
-            setPartidasGuardadas(Array.isArray(partidas) ? partidas : []);
-        } catch (err) {
-            console.error('Error al cargar partidas:', err);
-            setPartidasGuardadas([]);
         } finally {
             setCargandoPartidas(false);
         }
     };
+
+    // Ronda actual: la del torneo o, si es mayor, la última que tenga partidas
+    // (así un torneo finalizado muestra su última ronda, también sin sesión)
+    const ultimaRondaConPartidas = todasLasPartidas.reduce((max, p) => Math.max(max, Number(p.ronda) || 0), 0);
+    const rondaActual = Math.max(Number(torneo?.ronda_actual) || 0, ultimaRondaConPartidas);
+    const rondaObjetivo = Math.max(rondaActual, 1);
+    const rondasMax = Number(torneo?.rondas_max) || 0;
+
+    // Partidas de la ronda actual (derivadas de todas las partidas, ruta pública)
+    const partidasGuardadas = todasLasPartidas.filter(p => Number(p.ronda) === rondaActual);
+
+    const estaConfirmada = (p) => !!Number(p.resultado_confirmado);
+
+    // Mesas de hasta 4 jugadores: se generan 1 vs 1 y el organizador las agranda al editar
+    const MAX_JUGADORES_MESA = 4;
+
+    // Jugadores de una mesa generada (preview): 2, 3 o 4
+    const jugadoresDeMesa = (emp) => [1, 2, 3, 4]
+        .map(n => ({ obj: emp[`jugador${n}`], id: emp[`jugador${n}_id`] }))
+        .filter(x => x.id || x.obj)
+        .map(x => infoJugador(x.obj, x.id));
+
+    // Jugadores de una partida guardada (lista "jugadores" del backend)
+    const jugadoresDePartida = (p) => Array.isArray(p.jugadores) && p.jugadores.length > 0
+        ? p.jugadores
+        : [1, 2].filter(n => p[`jugador${n}_nombre`]).map(n => ({
+            posicion: n, nombre: p[`jugador${n}_nombre`], alias: p[`jugador${n}_alias`],
+            banda: p[`jugador${n}_banda`] || p[`jugador${n}`]?.banda
+        }));
 
     const partidasPorRonda = () => {
         const grupos = {};
@@ -155,19 +193,21 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
 
             const responseClasificacion = await torneosDraculaApi.obtenerClasificacionIndividual(torneoId);
             const clasificacion = responseClasificacion.data || responseClasificacion || [];
+            const listaClasificacion = Array.isArray(clasificacion) ? clasificacion : [];
 
             const participantes = jugadores.map(j => {
-                const stats = clasificacion.find(c => c.jugador_id === j.jugador_id || c.jugador_id === j.id);
+                // clasificacion.jugador_id = usuarios.id = jugadores.jugador_id
+                const stats = listaClasificacion.find(c => Number(c.jugador_id) === Number(j.jugador_id));
                 return {
                     ...j,
-                    puntos_ronda: stats?.puntos_ronda_totales || 0,
-                    puntos_victoria: stats?.puntos_victoria_totales || 0,
+                    puntos_ronda: Number(stats?.puntos_ronda_totales) || 0,
+                    puntos_victoria: Number(stats?.puntos_victoria_totales) || 0,
                 };
             });
 
             const nuevosEmparejamientos = await generarEmparejamientosIndividuales(
                 torneoId,
-                torneo.ronda_actual || 1,
+                rondaObjetivo,
                 participantes
             );
 
@@ -204,46 +244,46 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
     const guardarEdicion = (nuevosDatos) => {
         const nuevosEmp = [...emparejamientos];
 
-        const jugador1 = jugadores.find(j => (j.jugador_id || j.id) === nuevosDatos.jugador1_id);
-        const jugador2 = nuevosDatos.jugador2_id
-            ? jugadores.find(j => (j.jugador_id || j.id) === nuevosDatos.jugador2_id)
-            : null;
+        // ── Mesa de 2 a 4 jugadores ──
+        // Si un jugador elegido estaba en otra mesa, sale de ella; las mesas que se quedan vacías desaparecen
+        {
+            const indice = emparejamientoEditando.index;
+            const elegidos = [1, 2, 3, 4].map(n => nuevosDatos[`jugador${n}_id`]).filter(Boolean).map(Number);
 
-        nuevosEmp[emparejamientoEditando.index] = {
-            ...nuevosEmp[emparejamientoEditando.index],
-            ...nuevosDatos,
-            jugador1: jugador1
-                ? {
-                    id: jugador1.id || jugador1.jugador_id,
-                    jugador_id: jugador1.jugador_id || jugador1.id,
-                    nombre: jugador1.jugador_nombre || jugador1.nombre,
-                    jugador_nombre: jugador1.jugador_nombre || jugador1.nombre,
-                    apellidos: jugador1.jugador_apellidos || jugador1.apellidos || '',
-                    club: jugador1.club || '-',
-                    banda: jugador1.banda || '-',
-                    puntos_ronda: jugador1.puntos_ronda || 0,
-                    puntos_victoria: jugador1.puntos_victoria || 0,
-                }
-                : nuevosEmp[emparejamientoEditando.index].jugador1,
-            jugador2: jugador2
-                ? {
-                    id: jugador2.id || jugador2.jugador_id,
-                    jugador_id: jugador2.jugador_id || jugador2.id,
-                    nombre: jugador2.jugador_nombre || jugador2.nombre,
-                    jugador_nombre: jugador2.jugador_nombre || jugador2.nombre,
-                    apellidos: jugador2.jugador_apellidos || jugador2.apellidos || '',
-                    club: jugador2.club || '-',
-                    banda: jugador2.banda || '-',
-                    puntos_ronda: jugador2.puntos_ronda || 0,
-                    puntos_victoria: jugador2.puntos_victoria || 0,
-                }
-                : null
-        };
+            const montarMesa = (base, ids) => {
+                const mesa = { ...base };
+                const miembros = [];
+                [1, 2, 3, 4].forEach((n, i) => {
+                    const id = ids[i] ?? null;
+                    const j = id ? jugadores.find(x => Number(x.jugador_id) === Number(id)) : null;
+                    mesa[`jugador${n}_id`] = j ? j.jugador_id : null;
+                    mesa[`jugador${n}`] = j ? { ...j, id: j.jugador_id, nombre: j.jugador_nombre } : null;
+                    if (j) miembros.push(mesa[`jugador${n}`]);
+                });
+                mesa.jugadores = miembros;
+                mesa.es_bye = miembros.length === 1 ? 1 : 0;
+                return mesa;
+            };
 
-        setEmparejamientos(nuevosEmp);
-        setModalEdicionAbierto(false);
-        setEmparejamientoEditando(null);
-        alert('✅ Emparejamiento actualizado');
+            const resultado = nuevosEmp.map((emp, i) => {
+                if (i === indice) return montarMesa(emp, elegidos);
+                const resto = [1, 2, 3, 4]
+                    .map(n => emp[`jugador${n}_id`])
+                    .filter(Boolean)
+                    .map(Number)
+                    .filter(id => !elegidos.includes(id));
+                return montarMesa(emp, resto);
+            })
+                .filter(emp => emp.jugadores.length > 0)
+                .map((emp, i) => ({ ...emp, mesa: i + 1 }));
+
+            const movidos = resultado.length < nuevosEmp.length;
+            setEmparejamientos(resultado);
+            setModalEdicionAbierto(false);
+            setEmparejamientoEditando(null);
+            alert(`✅ Mesa actualizada${movidos ? '\n\nAlguna mesa se ha quedado vacía y se ha eliminado.' : ''}`);
+            return;
+        }
     };
 
     // ==========================================
@@ -257,7 +297,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
         }
 
         const confirmar = window.confirm(
-            `¿Guardar ${emparejamientos.length} emparejamientos para la Ronda ${torneo.ronda_actual}?`
+            `¿Guardar ${emparejamientos.length} emparejamientos para la Ronda ${rondaObjetivo}?`
         );
         if (!confirmar) return;
 
@@ -276,7 +316,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                             jugador1_id: partida.jugador1_id,
                             jugador2_id: partida.jugador2_id,
                             es_bye: partida.es_bye || 0,
-                            ronda: torneo.ronda_actual,
+                            ronda: rondaObjetivo,
                         });
                     });
                 } else {
@@ -284,8 +324,10 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                         mesa: mesaCounter++,
                         jugador1_id: emp.jugador1_id,
                         jugador2_id: emp.jugador2_id,
+                        jugador3_id: emp.jugador3_id || null,
+                        jugador4_id: emp.jugador4_id || null,
                         es_bye: emp.es_bye || 0,
-                        ronda: torneo.ronda_actual,
+                        ronda: rondaObjetivo,
                     });
                 }
             });
@@ -306,15 +348,15 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
             await torneosDraculaApi.guardarEmparejamientosIndividuales(
                 torneo.id,
                 partidasAGuardar,
-                torneo.ronda_actual
+                rondaObjetivo
             );
 
-            alert(`✅ ${emparejamientos.length} partidas creadas para la Ronda ${torneo.ronda_actual}`);
+            alert(`✅ ${emparejamientos.length} partidas creadas para la Ronda ${rondaObjetivo}`);
 
             setEmparejamientos([]);
             setModoEdicion(false);
-            await cargarPartidasRonda(torneo.id, torneo.ronda_actual);
-            await cargarTodasLasPartidas(torneo.id);
+            // El backend actualiza ronda_actual al guardar → recargar torneo y partidas
+            await cargarDatos();
 
         } catch (err) {
             console.error('❌ Error completo al guardar:', err);
@@ -332,19 +374,25 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                 return;
             }
 
-            if (torneo.ronda_actual >= torneo.rondas_max) {
+            // La clasificación solo cuenta partidas confirmadas
+            if (!partidasGuardadas.every(estaConfirmada)) {
+                alert('⚠️ Confirma todos los resultados de la ronda actual (incluido el BYE) antes de generar la siguiente ronda');
+                return;
+            }
+
+            if (rondaActual >= rondasMax) {
                 alert('⚠️ Ya se han jugado todas las rondas del torneo');
                 return;
             }
 
             const confirmar = window.confirm(
-                `¿Generar emparejamientos para la Ronda ${torneo.ronda_actual + 1}?\n\n` +
+                `¿Generar emparejamientos para la Ronda ${rondaActual + 1}?\n\n` +
                 `Se calcularán los emparejamientos basados en los resultados actuales.`
             );
             if (!confirmar) return;
 
             await torneosDraculaApi.actualizarTorneo(torneo.id, {
-                ronda_actual: torneo.ronda_actual + 1
+                ronda_actual: rondaActual + 1
             });
 
             await cargarDatos();
@@ -374,20 +422,45 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
 
     const tieneDatos = (partida) => {
         if (esBye(partida)) return true;
-        return (partida.puntos_victoria_j1 > 0 || partida.puntos_victoria_j2 > 0) &&
+        return [1, 2, 3, 4].some(n => Number(partida[`puntos_victoria_j${n}`]) > 0) &&
             partida.resultado_pd &&
             partida.resultado_pd !== 'pendiente';
     };
 
+
+    // ¿El usuario conectado juega esta partida?
+    // (jugadorN_usuario_id = id de usuario; jugadorN_id = id de inscripción)
+    const esJugadorDeLaPartida = (partida) => {
+        if (!usuarioActual?.id || !partida) return false;
+        const yo = Number(usuarioActual.id);
+        const inscritos = [
+            ...(jugadores || []),
+        ];
+        return [1, 2, 3, 4].some(n => {
+            const usuario = partida[`jugador${n}_usuario_id`];
+            if (usuario !== null && usuario !== undefined) return Number(usuario) === yo;
+            const inscripcion = partida[`jugador${n}_id`];
+            if (inscripcion === null || inscripcion === undefined) return false;
+            const inscrito = inscritos.find(j => Number(j.id) === Number(inscripcion));
+            return !!inscrito && Number(inscrito.jugador_id) === yo;
+        });
+    };
+
     const puedeEditarEstaPartida = (partida) => {
-        if (partida.resultado_confirmado) return false;
+        if (estaConfirmada(partida)) return false;
         if (esBye(partida)) return false;
+        // Solo los jugadores de la mesa (o un organizador)
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) return false;
         return puedeEditarPartidas();
     };
 
     const abrirModalPartida = (partida) => {
         if (!puedeEditarPartidas()) {
             alert('⚠️ El torneo debe estar "En Curso" para poder introducir resultados.\n\nCambia el estado del torneo primero.');
+            return;
+        }
+        if (!esOrganizador && !esJugadorDeLaPartida(partida)) {
+            alert('⚠️ Solo los jugadores de esta partida pueden introducir el resultado.');
             return;
         }
         setPartidaSeleccionada(partida);
@@ -401,7 +474,6 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                 ? '✅ Resultado confirmado. Los puntos se han sumado a las clasificaciones.'
                 : '⚠️ Resultado desconfirmado. Los puntos se han restado de las clasificaciones.'
             );
-            await cargarPartidasRonda(torneo.id, torneo.ronda_actual);
             await cargarTodasLasPartidas(torneo.id);
         } catch (error) {
             console.error('Error al confirmar resultado:', error);
@@ -410,7 +482,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
     };
 
     const renderPartidaIndividual = (partida, index, esRondaActual) => {
-        const estaConfirmado = partida.resultado_confirmado;
+        const estaConfirmado = estaConfirmada(partida);
         const puedeEditar = esRondaActual && puedeEditarEstaPartida(partida) && !esBye(partida);
 
         // Normalizar campos: las partidas guardadas vienen planas, las de preview anidadas
@@ -448,7 +520,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                                 estaConfirmado
                                     ? '¿Desconfirmar este resultado?\n\nLos puntos se restarán de la clasificación.'
                                     : (esBye(partida)
-                                        ? '⭐ ¿Confirmar este BYE?\n\nSe sumarán 3 PV y 500 PM a la clasificación.'
+                                        ? `⭐ ¿Confirmar este BYE?\n\nSe sumarán ${Number(partida.puntos_victoria_j1) || 0} PV y ${Number(partida.puntos_ronda_j1) || 0} PR a la clasificación.`
                                         : '¿Confirmar este resultado?\n\nLos puntos se sumarán a la clasificación.')
                             )) {
                                 confirmarPartida(partida.id, !estaConfirmado);
@@ -463,7 +535,24 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                     Mesa {partida.mesa || index + 1}
                     {esBye(partida) ? ' ⭐ BYE' : ''}
                 </div>
+                    {esJugadorDeLaPartida(partida) && <span style={{ marginLeft: '0.5rem' }}>⭐ Tu partida</span>}
 
+                {jugadoresDePartida(partida).length > 2 ? (
+                    <div className="enfrentamiento" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                        {jugadoresDePartida(partida).map((j, i) => (
+                            <React.Fragment key={j.posicion}>
+                                {i > 0 && <div className="vs">VS</div>}
+                                <div className="jugador">
+                                    <div className="nombre">{j.nombre}{j.alias && ` "${j.alias}"`}</div>
+                                    {j.banda && <div className="faccion">⚔️ {j.banda}</div>}
+                                    <div className="stats">
+                                        PV: {Number(j.puntos_victoria) || 0} | PR: {Number(j.puntos_ronda) || 0}
+                                    </div>
+                                </div>
+                            </React.Fragment>
+                        ))}
+                    </div>
+                ) : (
                 <div className="enfrentamiento">
                     <div className="jugador">
                         <div className="nombre">
@@ -474,8 +563,8 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                             <div className="faccion">⚔️ {j1Banda}</div>
                         )}
                         <div className="stats">
-                            PV: {parseFloat(partida.puntos_ronda_j1 || 0).toFixed(1)} |
-                            PM: {parseFloat(partida.puntos_victoria_j1 || 0).toFixed(1)}
+                            PV: {parseFloat(partida.puntos_victoria_j1 || 0).toFixed(1)} |
+                            PR: {parseFloat(partida.puntos_ronda_j1 || 0).toFixed(1)}
                         </div>
                     </div>
 
@@ -491,18 +580,19 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                                 <div className="faccion">⚔️ {j2Banda}</div>
                             )}
                             <div className="stats">
-                                PV: {parseFloat(partida.puntos_ronda_j2 || 0).toFixed(1)} |
-                                PM: {parseFloat(partida.puntos_victoria_j2 || 0).toFixed(1)}
+                                PV: {parseFloat(partida.puntos_victoria_j2 || 0).toFixed(1)} |
+                                PR: {parseFloat(partida.puntos_ronda_j2 || 0).toFixed(1)}
                             </div>
                         </div>
                     ) : (
                         <div className="jugador bye">
                             <div>⭐ BYE</div>
                             <div>Victoria automática</div>
-                            <div>4 PR | 50 PV</div>
+                            <div>{Number(partida.puntos_victoria_j1) || 0} PV | {Number(partida.puntos_ronda_j1) || 0} PR</div>
                         </div>
                     )}
                 </div>
+                )}
             </div>
         );
     };
@@ -536,7 +626,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
 
     const grupos = partidasPorRonda();
     const rondasAnteriores = Object.keys(grupos)
-        .filter(r => parseInt(r) < torneo.ronda_actual)
+        .filter(r => parseInt(r) < rondaActual)
         .sort((a, b) => b - a);
     const minParticipantes = jugadores.length;
 
@@ -546,7 +636,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                 <div>
                     <div>
                         <h2>🎲 Emparejamientos</h2>
-                        <p>Ronda {torneo.ronda_actual} de {torneo.rondas_max}</p>
+                        <p>Ronda {rondaObjetivo} de {torneo.rondas_max}</p>
                         {torneo.estado === 'pendiente' && (
                             <p>⏳ Los emparejamientos se generarán cuando el torneo esté en curso</p>
                         )}
@@ -566,7 +656,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                                     torneo.estado !== 'en_curso'
                                 }
                             >
-                                🎲 Generar Emparejamientos
+                                🎲 Generar Ronda
                             </button>
 
                             {/* BOTONES EDICIÓN / GUARDAR */}
@@ -604,13 +694,13 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                             )}
 
                             {/* BOTÓN SIGUIENTE RONDA */}
-                            {partidasGuardadas.length > 0 && todasLasPartidasCompletas() && (
+                            {esOrganizador && partidasGuardadas.length > 0 && todasLasPartidasCompletas() && rondaActual < rondasMax && torneo.estado === 'en_curso' && (
                                 <button
                                     onClick={generarSiguienteRonda}
-                                    disabled={torneo.ronda_actual >= torneo.rondas_max}
                                     className="btn-warning"
+                                    title={partidasGuardadas.every(estaConfirmada) ? '' : 'Confirma todos los resultados primero'}
                                 >
-                                    ⏭️ Generar Ronda {torneo.ronda_actual + 1}
+                                    ⏭️ Generar Ronda {rondaActual + 1}
                                 </button>
                             )}
                         </div>
@@ -636,7 +726,7 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                         {todasLasPartidasCompletas() ? (
                             <>✅ Todas las partidas completadas ({partidasGuardadas.length}/{partidasGuardadas.length})</>
                         ) : (
-                            <>⏳ Partidas completadas: {partidasGuardadas.filter(p => p.resultado_pe && p.resultado_pe !== 'pendiente').length}/{partidasGuardadas.length}</>
+                            <>⏳ Partidas completadas: {partidasGuardadas.filter(p => p.resultado_pd && p.resultado_pd !== 'pendiente').length}/{partidasGuardadas.length}</>
                         )}
                     </p>
                     {!todasLasPartidasCompletas() && puedeEditarPartidas() && (
@@ -663,7 +753,11 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                 <>
                     {partidasGuardadas.length === 0 && emparejamientos.length === 0 ? (
                         <div className="empty-message">
-                            <p>Haz clic en "Generar Emparejamientos" para crear los enfrentamientos de la ronda {torneo.ronda_actual}</p>
+                            <p>
+                                {esVistaPublica
+                                    ? `Los emparejamientos de la ronda ${rondaObjetivo} aún no están publicados`
+                                    : `Haz clic en "Generar Emparejamientos" para crear los enfrentamientos de la ronda ${rondaObjetivo}`}
+                            </p>
                         </div>
                     ) : (
                         <>
@@ -684,10 +778,9 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                                     renderPartidas(partidasGuardadas, true)
                                 ) : (
                                     emparejamientos.map((emp, index) => {
-                                        const jugador1Nombre = emp.jugador1?.nombre || emp.jugador1?.jugador_nombre;
-                                        const jugador2Nombre = emp.jugador2
-                                            ? (emp.jugador2?.nombre || emp.jugador2?.jugador_nombre)
-                                            : null;
+                                        const esByePreview = !!Number(emp.es_bye) || (!emp.jugador2 && !emp.jugador2_id);
+                                        const j1 = infoJugador(emp.jugador1, emp.jugador1_id);
+                                        const j2 = esByePreview ? null : infoJugador(emp.jugador2, emp.jugador2_id);
 
                                         return (
                                             <div key={index} className="emparejamiento-card">
@@ -713,25 +806,28 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
 
                                                 <div className="mesa-numero preview">
                                                     Mesa {emp.mesa || index + 1}
-                                                    {emp.es_bye === 1 && ' ⭐ BYE'}
+                                                    {!!Number(emp.es_bye) && ' ⭐ BYE'}
                                                 </div>
+                                                {jugadoresDeMesa(emp).length > 2 ? (
+                                                    <div className="enfrentamiento" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                                                        {jugadoresDeMesa(emp).map((j, i) => (
+                                                            <React.Fragment key={j?.jugador_id || i}>
+                                                                {i > 0 && <div className="vs">VS</div>}
+                                                                <FichaPreview jugador={j} />
+                                                            </React.Fragment>
+                                                        ))}
+                                                    </div>
+                                                ) : (
                                                 <div className="enfrentamiento">
-                                                    <div className="jugador">
-                                                        <div className="nombre">{jugador1Nombre}</div>
-                                                        {emp.jugador1?.banda && (
-                                                            <div className="faccion">⚔️ {emp.jugador1.banda}</div>
-                                                        )}
-                                                    </div>
+                                                    <FichaPreview jugador={j1} />
                                                     <div className="vs">VS</div>
-                                                    <div className="jugador">
-                                                        <div className="nombre">
-                                                            {emp.es_bye === 1 ? '⭐ BYE' : jugador2Nombre}
-                                                        </div>
-                                                        {emp.jugador2?.banda && (
-                                                            <div className="faccion">⚔️ {emp.jugador2.banda}</div>
-                                                        )}
-                                                    </div>
+                                                    {esByePreview ? (
+                                                        <div className="jugador bye"><div>⭐ BYE</div><div>Victoria automática</div></div>
+                                                    ) : (
+                                                        <FichaPreview jugador={j2} />
+                                                    )}
                                                 </div>
+                                                )}
                                             </div>
                                         );
                                     })
@@ -788,7 +884,6 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                         setPartidaSeleccionada(null);
                     }}
                     onGuardar={() => {
-                        cargarPartidasRonda(torneo.id, torneo.ronda_actual);
                         cargarTodasLasPartidas(torneo.id);
                         setModalAbierto(false);
                         setPartidaSeleccionada(null);
@@ -803,6 +898,8 @@ function VistaEmparejamientosDracula({ torneoId: propTorneoId, esVistaPublica = 
                     jugadores={jugadores}
                     equipos={[]}
                     esTorneoEquipos={false}
+                    campoIdJugador="jugador_id"
+                    maxJugadores={MAX_JUGADORES_MESA}
                     onClose={() => {
                         setModalEdicionAbierto(false);
                         setEmparejamientoEditando(null);

@@ -10,6 +10,7 @@ import PrincipalWarmaster from '@/componentesWarmaster/PrincipalWarmaster';
 import PrincipalFow from '@/componentesFow/PrincipalFow';
 import PrincipalEpic from '@/componentesEpic/PrincipalEpic';
 import PrincipalDracula from '@/componentesDracula/PrincipalDracula';
+import PrincipalMorheim from '@/componentesMorheim/PrincipalMorheim';
 
 import Footer from '@/paginas/Footer.jsx';
 import vikingo from '../assets/vikingo.png';
@@ -85,6 +86,7 @@ function Principal({ onOpenLogin }) {
             FOW: `/torneosFow/${torneo.id}/detalles`,
             EPIC: `/torneosEpic/${torneo.id}/detalles`,
             DRACULA: `/torneosDracula/${torneo.id}/detalles`,
+            MORDHEIM: `/torneosMordheim/${torneo.id}/detalles`,
         };
         if (rutas[torneo.sistema]) navigate(rutas[torneo.sistema]);
     };
@@ -162,6 +164,7 @@ function Principal({ onOpenLogin }) {
                 <button className={juegoActivo === 'fow' ? 'activo' : ''} onClick={() => setJuegoActivo('fow')} >{t('nav.fow')}</button>
                 <button className={juegoActivo === 'epic' ? 'activo' : ''} onClick={() => setJuegoActivo('epic')} >{t('nav.epic')}</button>
                 <button className={juegoActivo === 'dracula' ? 'activo' : ''} onClick={() => setJuegoActivo('dracula')} >{t('nav.dracula')}</button>
+                <button className={juegoActivo === 'mordheim' ? 'activo' : ''} onClick={() => setJuegoActivo('mordheim')} >{t('nav.mordheim')}</button>
             </nav>
 
             {/* CARTELES TORNEOS */}
@@ -281,6 +284,7 @@ function Principal({ onOpenLogin }) {
             {juegoActivo === 'fow' && <PrincipalFow  onOpenLogin={onOpenLogin} />}
             {juegoActivo === 'epic' && <PrincipalEpic onOpenLogin={onOpenLogin} />}
             {juegoActivo === 'dracula' && <PrincipalDracula onOpenLogin={onOpenLogin} />}
+            {juegoActivo === 'mordheim' && <PrincipalMorheim onOpenLogin={onOpenLogin} />}
 
             {/* INFO RANKING */}
             <section id="info-ranking" className="seccion-info-ranking">

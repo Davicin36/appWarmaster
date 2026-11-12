@@ -4,7 +4,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { transporter } from "../utils/emailHelpers.js";
 import { promisify } from 'util';
-import { verificarToken } from '../middleware/auth.js';
+import { verificarToken, verificarSuperAdmin } from '../middleware/auth.js';
 import crypto from 'crypto';
 import { pool } from '../config/bd.js';
 import { validarCodigoPostal } from '../utils/validaciones.js';
@@ -25,7 +25,7 @@ const router = express.Router();
 
 // =======LISTAR TODOS LOS USUARIOS===========
 
-router.get('/', async (req, res) => {
+router.get('/', verificarToken, verificarSuperAdmin, async (req, res) => {
   try {
     console.log('📋 GET /api/usuarios - Listando todos los usuarios');
     
@@ -203,11 +203,11 @@ router.post('/registro', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const email = req.body.email?.trim().toLowerCase();
+    const { password } = req.body;
 
     // Validar campos
     if (!email || !password) {
-      console.log('❌ Campos vacíos');
       return res.status(400).json({
         success: false,
         mensaje: 'Email y contraseña son requeridos'
@@ -215,14 +215,12 @@ router.post('/login', async (req, res) => {
     }
 
     // Buscar usuario
-    console.log('🔍 Buscando usuario en BD...');
     const [usuarios] = await pool.execute(
       'SELECT * FROM usuarios WHERE email = ?',
       [email]
     );
 
     if (usuarios.length === 0) {
-      console.log('❌ Usuario no encontrado');
       return res.status(401).json({
         success: false,
         mensaje: 'Credenciales inválidas'
@@ -230,21 +228,35 @@ router.post('/login', async (req, res) => {
     }
 
     const usuario = usuarios[0];
-    
+
     const passwordValida = await bcrypt.compare(password, usuario.password);
-    
-    
+
     if (!passwordValida) {
-      console.log('❌ Contraseña incorrecta');
       return res.status(401).json({
         success: false,
         mensaje: 'Credenciales inválidas'
       });
     }
 
+    // Comprobar el estado de la cuenta (después de la contraseña,
+    // para no revelar a un desconocido si un email existe)
+    if (usuario.estado_cuenta === 'suspendido') {
+      return res.status(403).json({
+        success: false,
+        mensaje: 'Tu cuenta está suspendida. Contacta con el administrador.'
+      });
+    }
+
+    if (usuario.estado_cuenta === 'pendiente_registro') {
+      return res.status(403).json({
+        success: false,
+        mensaje: 'Tienes que completar tu registro antes de iniciar sesión.'
+      });
+    }
+
     // Generar token
     const token = jwt.sign(
-      { 
+      {
         userId: usuario.id,
         email: usuario.email,
         rol: usuario.rol
@@ -381,9 +393,9 @@ router.put('/actualizarPerfil', async (req, res) => {
     let decoded
     try {
       decoded = await verifyToken (token, process.env.JWT_SECRET)
-    }catch (error) {
+    }catch (e) {
       return res.status(401).json(
-        errorResponse(error, 'Token inválido o expirado')
+        errorResponse( 'Token inválido o expirado')
       )
     }
 
@@ -717,6 +729,11 @@ router.get('/torneos', async (req, res) => {
                                 FROM jugador_torneo_dracula jtd
                                 WHERE jtd.torneo_id = ts.id
                             )
+                            WHEN ts.sistema ='MORDHEIM' THEN (
+                                SELECT COUNT (*)
+                                FROM jugador_torneo_morheim jtm
+                                WHERE jtm.torneo_id = ts.id
+                            )
                             ELSE 0
                         END
                     WHEN ts.tipo_torneo = 'Por equipos' THEN
@@ -749,6 +766,15 @@ router.get('/torneos', async (req, res) => {
 
 // ====== CORREO PARA CONTACTO======
 
+// Convierte los caracteres especiales de HTML en texto normal,
+// para que lo que escriba el usuario no se interprete como HTML en el email
+const escapar = (s) => String(s ?? '')
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
+
 router.post('/contacto', async (req, res) => {
   const { nombre, email, asunto, mensaje } = req.body;
 
@@ -761,12 +787,13 @@ router.post('/contacto', async (req, res) => {
       from: '"GestionaTusTorneos" <warmastermadrid23@gmail.com>',
       to: 'warmastermadrid23@gmail.com',
       replyTo: email,
-      subject: `[Contacto Web] ${asunto}`,
+      // El asunto no es HTML: solo se quitan los saltos de línea
+      subject: `[Contacto Web] ${String(asunto).replace(/[\r\n]+/g, ' ').slice(0, 150)}`,
       html: `
         <h3>Nuevo mensaje de contacto</h3>
-        <p><strong>Nombre:</strong> ${nombre}</p>
-        <p><strong>Email:</strong> ${email}</p>
-        <p><strong>Mensaje:</strong><br>${mensaje.replace(/\n/g, '<br>')}</p>
+        <p><strong>Nombre:</strong> ${escapar(nombre)}</p>
+        <p><strong>Email:</strong> ${escapar(email)}</p>
+        <p><strong>Mensaje:</strong><br>${escapar(mensaje).replace(/\n/g, '<br>')}</p>
       `
     });
 
@@ -781,17 +808,22 @@ router.post('/contacto', async (req, res) => {
 // ======OBTENER SISTEMAS  DEL TORNEO======
 
 router.get('/torneos/sistema/:torneoId', async (req, res) => {
-  const { torneoId } = req.params;
-  const [result] = await pool.execute(
-    'SELECT sistema FROM torneos_sistemas WHERE id = ?',
-    [torneoId]
-  );
-  
-  if (result.length === 0) {
-    return res.status(404).json({ error: 'Torneo no encontrado' });
+  try {
+    const { torneoId } = req.params;
+    const [result] = await pool.execute(
+      'SELECT sistema FROM torneos_sistemas WHERE id = ?',
+      [torneoId]
+    );
+
+    if (result.length === 0) {
+      return res.status(404).json({ error: 'Torneo no encontrado' });
+    }
+
+    res.json({ sistema: result[0].sistema });
+  } catch (error) {
+    console.error('❌ Error al obtener el sistema del torneo:', error);
+    res.status(500).json(errorResponse('Error interno del servidor'));
   }
-  
-  res.json({ sistema: result[0].sistema });
 });
 
 // ===== OBTENER TORNEOS POR USUARIO======
@@ -822,7 +854,9 @@ router.get('/:userId', verificarToken, async (req, res) => {
           SELECT COUNT(*) FROM jugador_torneo_epic WHERE torneo_id = ts.id
         ) + (
           SELECT COUNT(*) FROM jugador_torneo_dracula WHERE torneo_id = ts.id
-        ) as total_participantes,
+        ) + (
+          SELECT COUNT(*) FROM jugador_torneo_morheim WHERE torneo_id = ts.id
+        )as total_participantes,
         COUNT(DISTINCT tseq.id) as total_equipos
       FROM torneos_sistemas ts
       LEFT JOIN torneo_saga_epocas tse ON ts.id = tse.torneo_id
@@ -903,6 +937,16 @@ router.get('/:userId', verificarToken, async (req, res) => {
           NULL AS composicion_ejercito      -- no tienen composición de banda
         FROM jugador_torneo_dracula
         WHERE jugador_id = ?
+
+         UNION ALL
+
+         SELECT 
+          torneo_id, jugador_id,
+          banda AS banda,
+          NULL AS epoca_inscripcion,          -- no tiene epoca
+          NULL AS composicion_ejercito      -- no tienen composición de banda
+        FROM jugador_torneo_morheim
+        WHERE jugador_id = ?
         
       ) p ON ts.id = p.torneo_id
       LEFT JOIN (
@@ -913,7 +957,7 @@ router.get('/:userId', verificarToken, async (req, res) => {
         FROM torneo_epocas_fow GROUP BY torneo_id
       ) epocas ON ts.id = epocas.torneo_id
       ORDER BY ts.fecha_inicio ASC
-    `, [userId, userId, userId, userId, userId]);
+    `, [userId, userId, userId, userId, userId, userId]);
 
 
     const [torneosCoorganizando] = await pool.execute (`
@@ -954,7 +998,7 @@ router.get('/:userId', verificarToken, async (req, res) => {
 
 // ===== VERIFICAR SI USUARIO EXISTE (GET) =====
 
-router.get('/verificarUsuario/:email', async (req, res) => {
+router.get('/verificarUsuario/:email', verificarToken, async (req, res) => {
   try {
     const { email } = req.params;
     
@@ -1178,7 +1222,7 @@ router.post('/reset-password', async (req, res) => {
 
     const usuarioId = tokens[0].usuario_id;
 
-    if (password.length < 6) {
+    if (!password || password.length < 6) {
       return res.status(400).json(
         errorResponse('La contraseña debe tener al menos 6 caracteres')
       );

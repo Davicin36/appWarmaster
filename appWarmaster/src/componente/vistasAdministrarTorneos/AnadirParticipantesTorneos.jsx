@@ -3,9 +3,34 @@ import { useTranslation } from 'react-i18next';
 
 import torneosSagaApi from '@/servicios/apiSaga';
 import torneosWarmasterApi from '../../servicios/apiWarmaster';
+import torneosMorheimApi from '@/servicios/apiMorheim';
+import torneosFowApi from '@/servicios/apiFow';
+import torneosEpicApi from '@/servicios/apiEpic';
+import torneosDraculaApi from '@/servicios/apiDracula';
 import usuarioApi from '@/servicios/apiUsuarios';
 
 import '@/estilos/anadirParticipantesTorneos.css';
+
+// API de cada sistema (la clave es el valor de "sistema" en BD, en mayúsculas)
+const APIS_POR_SISTEMA = {
+  SAGA: torneosSagaApi,
+  WARMASTER: torneosWarmasterApi,
+  MORDHEIM: torneosMorheimApi,
+  FOW: torneosFowApi,
+  'FLAMES OF WAR': torneosFowApi,
+  EPIC: torneosEpicApi,
+  DRACULA: torneosDraculaApi,
+  // Alias por si llega escrito de otra forma
+  MORHEIM: torneosMorheimApi,
+  MORHDEIM: torneosMorheimApi,
+  FLAMES: torneosFowApi,
+  "DRACULA'S AMERICA": torneosDraculaApi,
+};
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// El backend devuelve el texto en "mensaje" (antes en "message")
+const textoRespuesta = (r) => r?.mensaje || r?.message || '';
 
 const AnadirParticipantesTorneos = ({
   torneoId,
@@ -15,7 +40,9 @@ const AnadirParticipantesTorneos = ({
   mode = 'modal'
 }) => {
   const { t } = useTranslation();
-  const api = sistema === 'WARMASTER' ? torneosWarmasterApi : torneosSagaApi;
+  const claveSistema = String(sistema || 'SAGA').trim().toUpperCase();
+  const api = APIS_POR_SISTEMA[claveSistema];
+  if (!api) console.warn(`AnadirParticipantesTorneos: sistema no reconocido "${sistema}"`);
 
   const [torneo, setTorneo] = useState(null);
   const [loadingTorneo, setLoadingTorneo] = useState(true);
@@ -38,7 +65,7 @@ const AnadirParticipantesTorneos = ({
       setErrorTorneo(t('añadir_participantes.error_sin_id'));
       setLoadingTorneo(false);
     }
-  }, [torneoId]);
+  }, [torneoId, claveSistema]);
 
   useEffect(() => {
     if (torneo && torneo.tipo_torneo === 'Por equipos') {
@@ -56,6 +83,11 @@ const AnadirParticipantesTorneos = ({
   }, [torneo]);
 
   const cargarTorneo = async () => {
+    if (!api) {
+      setErrorTorneo(`Sistema no soportado: ${sistema}`);
+      setLoadingTorneo(false);
+      return;
+    }
     try {
       setLoadingTorneo(true);
       const response = await api.obtenerTorneo(torneoId);
@@ -72,12 +104,15 @@ const AnadirParticipantesTorneos = ({
   const handleIndividualChange = (e) => {
     const { name, value } = e.target;
     setIndividualData(prev => ({ ...prev, [name]: value }));
-    if (name === 'email' && value && value.includes('@')) verificarUsuarioIndividual(value);
+    if (name === 'email') {
+      if (EMAIL_REGEX.test(value)) verificarUsuarioIndividual(value);
+      else setIndividualData(prev => ({ ...prev, usuarioRegistrado: null, usuarioExistente: null }));
+    }
     if (error) setError('');
   };
 
   const verificarUsuarioIndividual = async (email) => {
-    if (!email || !email.includes('@')) return;
+    if (!EMAIL_REGEX.test(email || '')) return;
     try {
       const data = await usuarioApi.verificarUsuario(email.toLowerCase());
       if (data.success && data.existe && data.usuario) {
@@ -99,32 +134,43 @@ const AnadirParticipantesTorneos = ({
     if (error) setError('');
   };
 
+  // Actualiza un miembro sin mutar el estado
+  const actualizarMiembro = (index, cambios) => {
+    setTeamData(prev => ({
+      ...prev,
+      miembros: prev.miembros.map((m, i) => {
+        if (i !== index) return m;
+        const nuevos = typeof cambios === 'function' ? cambios(m) : cambios;
+        return { ...m, ...nuevos };
+      })
+    }));
+  };
+
   const handleMemberChange = (index, field, value) => {
-    const newMiembros = [...teamData.miembros];
-    newMiembros[index][field] = value;
     if (field === 'email') {
-      newMiembros[index].usuarioRegistrado = null;
-      newMiembros[index].usuarioExistente = null;
+      actualizarMiembro(index, { email: value, usuarioRegistrado: null, usuarioExistente: null });
+      if (EMAIL_REGEX.test(value)) verificarUsuarioRegistrado(value, index);
+    } else {
+      actualizarMiembro(index, { [field]: value });
     }
-    setTeamData(prev => ({ ...prev, miembros: newMiembros }));
-    if (field === 'email' && value && value.includes('@')) verificarUsuarioRegistrado(value, index);
     if (error) setError('');
   };
 
   const verificarUsuarioRegistrado = async (email, index) => {
-    if (!email || !email.includes('@')) return;
+    if (!EMAIL_REGEX.test(email || '')) return;
     try {
       const data = await usuarioApi.verificarUsuario(email.toLowerCase());
-      const newMiembros = [...teamData.miembros];
-      if (data.success && data.existe && data.usuario) {
-        newMiembros[index].usuarioRegistrado = true;
-        newMiembros[index].usuarioExistente = data.usuario;
-        if (!newMiembros[index].nombre.trim()) newMiembros[index].nombre = data.usuario.nombre;
-      } else {
-        newMiembros[index].usuarioRegistrado = false;
-        newMiembros[index].usuarioExistente = null;
-      }
-      setTeamData(prev => ({ ...prev, miembros: newMiembros }));
+      actualizarMiembro(index, (m) => {
+        if (m.email !== email) return {}; // el email ha cambiado mientras se comprobaba
+        if (data.success && data.existe && data.usuario) {
+          return {
+            usuarioRegistrado: true,
+            usuarioExistente: data.usuario,
+            nombre: m.nombre.trim() ? m.nombre : data.usuario.nombre
+          };
+        }
+        return { usuarioRegistrado: false, usuarioExistente: null };
+      });
     } catch (err) { console.error('Error al verificar usuario:', err); }
   };
 
@@ -137,7 +183,7 @@ const AnadirParticipantesTorneos = ({
 
   const validateIndividualData = () => {
     if (!individualData.nombre.trim()) { setError(t('añadir_participantes.val_nombre')); return false; }
-    if (individualData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(individualData.email)) {
+    if (individualData.email && !EMAIL_REGEX.test(individualData.email)) {
       setError(t('registro.errores.email_invalido')); return false;
     }
     return true;
@@ -151,7 +197,7 @@ const AnadirParticipantesTorneos = ({
     for (let i = 0; i < teamData.miembros.length; i++) {
       const m = teamData.miembros[i];
       if (!m.nombre.trim()) { setError(t('añadir_participantes.val_nombre_miembro', { num: i + 1 })); return false; }
-      if (m.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email)) {
+      if (m.email && !EMAIL_REGEX.test(m.email)) {
         setError(t('añadir_participantes.val_email_miembro', { num: i + 1 })); return false;
       }
     }
@@ -173,20 +219,20 @@ const AnadirParticipantesTorneos = ({
       let resultado;
       if (esIndividual) {
         resultado = await api.añadirJugadorIndividual(torneoId, {
-          nombre: individualData.nombre,
-          email: individualData.email || null
+          nombre: individualData.nombre.trim(),
+          email: individualData.email.trim() || null
         });
       } else {
         resultado = await api.añadirEquipo(torneoId, {
           nombreEquipo: teamData.nombreEquipo,
           miembros: teamData.miembros.map(m => ({
-            nombre: m.nombre, email: m.email || null, esCapitan: m.esCapitan
+            nombre: m.nombre.trim(), email: m.email.trim() || null, esCapitan: m.esCapitan
           }))
         });
       }
 
       if (resultado.success) {
-        setSuccess(resultado.message || t('añadir_participantes.exito'));
+        setSuccess(textoRespuesta(resultado) || t('añadir_participantes.exito'));
         if (esIndividual) {
           setIndividualData({ nombre: '', email: '', usuarioRegistrado: null, usuarioExistente: null });
         } else {
@@ -200,11 +246,11 @@ const AnadirParticipantesTorneos = ({
         }
         if (onSuccess) setTimeout(() => onSuccess(resultado), 1500);
       } else {
-        setError(resultado.message || t('añadir_participantes.error_añadir'));
+        setError(textoRespuesta(resultado) || t('añadir_participantes.error_añadir'));
       }
     } catch (err) {
       console.error('Error:', err);
-      setError(err.message || t('errores.generico'));
+      setError(err.response?.data?.mensaje || err.message || t('errores.generico'));
     } finally {
       setLoading(false);
     }

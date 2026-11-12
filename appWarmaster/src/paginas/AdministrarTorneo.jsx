@@ -9,6 +9,7 @@ import torneosWarmasterApi from "@/servicios/apiWarmaster";
 import torneosFowApi from "../servicios/apiFow";
 import torneosEpicApi from "../servicios/apiEpic";
 import torneosDraculaApi from "../servicios/apiDracula";
+import torneosMorheimApi from "../servicios/apiMorheim";
 
 import VistaJugadores from '@/componente/vistasAdministrarTorneos/VistaJugadores';
 import VistaClasificacion from '@/componente/vistasAdministrarTorneos/VistaClasificacion';
@@ -39,7 +40,8 @@ function AdministrarTorneo() {
                 'WARMASTER':torneosWarmasterApi,
                 'FOW':      torneosFowApi,
                 'EPIC':     torneosEpicApi,
-                'DRACULA':  torneosDraculaApi
+                'DRACULA':  torneosDraculaApi,
+                'MORDHEIM': torneosMorheimApi
             };
             const api = APIS_POR_SISTEMA[sistema];
             if (!api) throw new Error(`Sistema ${sistema} no soportado`);

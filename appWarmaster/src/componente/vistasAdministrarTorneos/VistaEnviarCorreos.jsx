@@ -5,6 +5,7 @@ import torneosSagaApi from '@/servicios/apiSaga';
 import torneosWarmasterApi from '@/servicios/apiWarmaster';
 import torneosFowApi from '@/servicios/apiFow';
 import torneosEpicApi from '@/servicios/apiEpic';
+import torneosMorheimApi from '@/servicios/apiMorheim';
 
 import '@/estilos/enviarCorreos.css';
 
@@ -27,7 +28,8 @@ const VistaEnviarCorreos = ({ torneoId, torneo, tipoJuego }) => {
       case 'warmaster':return torneosWarmasterApi;
       case 'fow':
       case 'flames of war': return torneosFowApi;
-      case 'epic':     return torneosEpicApi;
+      case 'epic': return torneosEpicApi;
+      case 'mordheim':  return torneosMorheimApi;
       default:
         console.warn(`Tipo de juego no reconocido: ${tipoJuego}`);
         return torneosSagaApi;

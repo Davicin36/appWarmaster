@@ -1,2 +1,3 @@
 src/backend/.env
 .env
+.env.development

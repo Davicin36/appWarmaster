@@ -8,6 +8,7 @@ import CrearTorneoWarmaster from "../componentesWarmaster/CrearTorneoWarmaster.j
 import CrearTorneoFow from "../componentesFow/CrearTorneoFow.jsx";
 import CrearTorneoEpic from "../componentesEpic/CrearTorneoEpic.jsx"
 import CrearTorneoDracula from "../componentesDracula/CrearTorneoDracula.jsx"
+import CrearTorneoMorheim from "../componentesMorheim/CrearTorneoMorheim.jsx";
 
 function CrearTorneoGeneral() {
     const { t } = useTranslation();
@@ -28,6 +29,9 @@ function CrearTorneoGeneral() {
 
         case "dracula": 
             return <CrearTorneoDracula />;
+            
+        case "morheim":
+            return <CrearTorneoMorheim />;
             /*
         case "bolt-action":
             return <CrearTorneoBolt />;

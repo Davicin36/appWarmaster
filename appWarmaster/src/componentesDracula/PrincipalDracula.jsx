@@ -13,7 +13,16 @@ function PrincipalDracula({ onOpenLogin }) {
     const navigate = useNavigate();
     const { isAuthenticated, user} = useAuth();
 
-    const userId = user?.id || null;
+    const userId = user?.id ?? user?.userId ?? null;
+
+    // Creador o coorganizador (es_coorganizador lo calcula el backend con el token)
+    const esOrganizadorTorneo = (torneo) =>
+        isAuthenticated && (
+            (userId !== null && Number(torneo.created_by) === Number(userId)) ||
+            Number(torneo.es_coorganizador) === 1
+        );
+
+    const estaInscrito = (torneo) => isAuthenticated && Number(torneo.usuario_inscrito) === 1;
     const [torneosDracula, setTorneosDracula] = useState([])
 
     const [loading, setLoading] = useState(true);
@@ -24,15 +33,6 @@ function PrincipalDracula({ onOpenLogin }) {
         try {
             setLoading(true);
             setError('');
-
-           const token = localStorage.getItem('token');
-            const headers = {
-                'Content-Type': 'application/json'
-            };
-            
-            if (token) {
-                headers['Authorization'] = `Bearer ${token}`;
-            }
 
             const data = await torneosDraculaApi.obtenerTorneos()
             
@@ -52,9 +52,10 @@ function PrincipalDracula({ onOpenLogin }) {
     };
 
 
+    // Se recarga al iniciar/cerrar sesión (es_coorganizador e inscripción dependen del usuario)
     useEffect(() => {
         obtenerTorneosDracula();
-    }, []);
+    }, [isAuthenticated, userId]);
 
     const formatearFecha = (fecha) => {
         if (!fecha) return 'N/A';
@@ -130,7 +131,7 @@ function PrincipalDracula({ onOpenLogin }) {
                                             </small>
                                         </td>
                                         <td data-label="Puntos del Torneo">
-                                            {torneo.puntos_ejercito}
+                                            {torneo.puntos_banda ?? torneo.puntos_ejercito ?? '-'}
                                         </td>
                                         <td data-label="Fecha Inicio">{formatearFecha(torneo.fecha_inicio)}</td>
                                         <td data-label="Ubicación">{torneo.ubicacion || 'Por determinar'}</td>
@@ -152,7 +153,7 @@ function PrincipalDracula({ onOpenLogin }) {
                                         </td>
                                         <td data-label="Estado">{torneo.estado}</td>
                                         <td className="acciones-cell">
-                                            {torneo.created_by === userId || torneo.es_coorganizador && (
+                                            {esOrganizadorTorneo(torneo) && (
                                                 <button 
                                                     className="btn-administrar"
                                                     onClick={() => navigate(`/administrarTorneo/${torneo.id}`)}
@@ -163,16 +164,16 @@ function PrincipalDracula({ onOpenLogin }) {
                                             
                                             {torneo.estado === 'pendiente' && (
                                                 <button 
-                                                    className={torneo.usuario_inscrito ? "btn-inscrito" : "btn-apuntarse"}
+                                                    className={estaInscrito(torneo) ? "btn-inscrito" : "btn-apuntarse"}
                                                     onClick={() => {
-                                                        if (torneo.usuario_inscrito) {
+                                                        if (estaInscrito(torneo)) {
                                                             navigate(`/torneosDracula/${torneo.id}/editar-inscripcion`);
                                                         } else {
                                                             apuntarseATorneo(torneo.id);
                                                         }
                                                     }}
                                                 >
-                                                    {torneo.usuario_inscrito ? '✏️ Administrar Inscripción' : '✅ Inscribirse'}
+                                                    {estaInscrito(torneo) ? '✏️ Administrar Inscripción' : '✅ Inscribirse'}
                                                 </button>
                                             )}
 
