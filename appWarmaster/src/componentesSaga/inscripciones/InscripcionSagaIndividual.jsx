@@ -98,12 +98,14 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
     }, [torneo?.puntos_banda, epocaBanda, bandaSeleccionada, warlordSeleccionado]);
 
     const unidadesEspecialesDisponibles = React.useMemo(() => {
-        const base  = configuracionBanda.unidadesEspeciales || [];
+        // Las marcadas como "legendaria" solo si el torneo tiene activadas las unidades legendarias
+        const base  = (configuracionBanda.unidadesEspeciales || [])
+            .filter(u => !u.legendaria || Number(torneo?.unidades_legendarias) === 1);
         const extra = infoWarlord.unidadesDesbloqueadas || [];
         const todas = [...base];
         extra.forEach(u => { if (!todas.find(x => x.nombre === u.nombre)) todas.push({ ...u, desbloquedaPorWarlord: true }); });
         return todas;
-    }, [configuracionBanda.unidadesEspeciales, infoWarlord.unidadesDesbloqueadas]);
+    }, [configuracionBanda.unidadesEspeciales, infoWarlord.unidadesDesbloqueadas, torneo?.unidades_legendarias]);
 
     // Una unidad con 0 puntos es gratuita: se marca (sí/no) y no cuenta en el total
     const esUnidadGratuita = (u) => Number(u.puntos) === 0;
@@ -342,7 +344,7 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
             if (bandaSeleccionada) ins.faccion = bandaSeleccionada;
             if (warlordSeleccionado && opcionesWarlord) {
                 const op = opcionesWarlord.opciones.find(o => o.valor === warlordSeleccionado);
-                if (op) ins.warlordLegendario = { valor: warlordSeleccionado, nombre: op.nombre, costePuntos: op.costePuntos, bandaDesbloqueada: op.bandaDesbloqueada || null, opcionesRequeridas: op.opcionesRequeridas || null };
+                if (op) ins.warlordLegendario = { valor: warlordSeleccionado, nombre: op.nombre, costePuntos: op.costePuntos, bandaDesbloqueada: op.bandaDesbloqueada || null, opcionesRequeridas: op.opcionesRequeridas || null, renombrarTropas: op.renombrarTropas || null };
             }
             if (totalPuntos > 0) {
                 if (usaTiposTropaPersonalizados) { ins.tiposTropaPersonalizados = tiposTropaPersonalizados; }
@@ -580,51 +582,51 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
                                 ))
                             ) : (
                                 <>
-                                    {permiteGuardias && (
+                                    {permiteGuardias && !estaProhibido('guardias', infoWarlord.restricciones) && (
                                         <div className="punto-item">
-                                            <label htmlFor="guardias">{getTropa('guardias')}{estaProhibido('guardias', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
+                                            <label htmlFor="guardias">{infoWarlord.renombrarTropas?.guardias || getTropa('guardias')}{estaProhibido('guardias', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="guardias" name="guardias" value={puntos.guardias} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('guardias', infoWarlord.restricciones)} className={estaProhibido('guardias', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteBerserkers && (
+                                    {permiteBerserkers && !estaProhibido('berserkers', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="berserkers">{getTropa('berserkers')}{estaProhibido('berserkers', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="berserkers" name="berserkers" value={puntos.berserkers} onChange={handlePuntosChange} min="0" max="1" step="1" disabled={loading || estaProhibido('berserkers', infoWarlord.restricciones)} className={estaProhibido('berserkers', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteCerdos && (
+                                    {permiteCerdos && !estaProhibido('cerdos', infoWarlord.restricciones) && (
                                         <div className="punto-item cerdos-legendario">
                                             <label htmlFor="cerdos">🐷 {t('insc_equipo.cerdos_incendiarios')}{estaProhibido('cerdos', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="cerdos" name="cerdos" value={puntos.cerdos} onChange={handlePuntosChange} min="0" max="1" step="1" disabled={loading || estaProhibido('cerdos', infoWarlord.restricciones)} className={estaProhibido('cerdos', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteElefantes && (
+                                    {permiteElefantes && !estaProhibido('elefantes', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="elefantes">{getTropa('elefantes')}{estaProhibido('elefantes', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="elefantes" name="elefantes" value={puntos.elefantes} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="1" disabled={loading || estaProhibido('elefantes', infoWarlord.restricciones)} className={estaProhibido('elefantes', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                             {sonMutuamenteExcluyentes('elefantes', 'carros', infoWarlord.restricciones) && puntos.carros > 0 && <small className="restriccion-warning">⚠️ {t('insc_ind.incompatible_carros')}</small>}
                                         </div>
                                     )}
-                                    {permiteCarros && (
+                                    {permiteCarros && !estaProhibido('carros', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="carros">{getTropa('carros')}{estaProhibido('carros', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="carros" name="carros" value={puntos.carros} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="1" disabled={loading || estaProhibido('carros', infoWarlord.restricciones)} className={estaProhibido('carros', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                             {sonMutuamenteExcluyentes('elefantes', 'carros', infoWarlord.restricciones) && puntos.elefantes > 0 && <small className="restriccion-warning">⚠️ {t('insc_ind.incompatible_elefantes')}</small>}
                                         </div>
                                     )}
-                                    {permiteTambor && (
+                                    {permiteTambor && !estaProhibido('tambor', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="tambor">{getTropa('tambor')}{estaProhibido('tambor', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="tambor" name="tambor" value={puntos.tambor} onChange={handlePuntosChange} min="0" max="1" step="1" disabled={loading || estaProhibido('tambor', infoWarlord.restricciones)} className={estaProhibido('tambor', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteCuraids && (
+                                    {permiteCuraids && !estaProhibido('curaids', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="curaids">{getTropa('curaids')}{estaProhibido('curaids', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="curaids" name="curaids" value={puntos.curaids} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('curaids', infoWarlord.restricciones)} className={estaProhibido('curaids', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permitePerros && (
+                                    {permitePerros && !estaProhibido('perros', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="perros">{getTropa('perros')}{estaProhibido('perros', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="perros" name="perros" value={puntos.perros} onChange={handlePuntosChange} min="0" max="1" step="0.5" disabled={loading || estaProhibido('perros', infoWarlord.restricciones)} className={estaProhibido('perros', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
@@ -632,6 +634,21 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
                                     )}
                                     {tieneUnidadesEspeciales && unidadesEspecialesDisponibles.map(u => {
                                         const k = u.valor || u.nombre;
+                                        // Unidad con varios tamaños: desplegable (se guardan los puntos del tamaño)
+                                        if (Array.isArray(u.tamanos) && u.tamanos.length > 0) return (
+                                            <div key={k} className={`punto-item ${u.desbloquedaPorWarlord ? 'unidad-warlord' : ''}`}>
+                                                <label htmlFor={k}>⭐ {getTropa(u.nombre) !== u.nombre ? getTropa(u.nombre) : (u.label || u.nombre).trim()}</label>
+                                                <select id={k} name={k}
+                                                    value={unidadesEspeciales[k] || 0}
+                                                    onChange={(e) => handleUnidadEspecialChange(k, e.target.value)}
+                                                    disabled={loading}>
+                                                    <option value={0}>— No incluir —</option>
+                                                    {u.tamanos.map(tm => (
+                                                        <option key={tm.puntos} value={tm.puntos}>{tm.minis} minis ({tm.puntos} pts)</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        );
                                         if (esUnidadGratuita(u)) return (
                                             <div key={k} className={`punto-item ${u.desbloquedaPorWarlord ? 'unidad-warlord' : ''}`}>
                                                 <label htmlFor={k} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
@@ -654,36 +671,36 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
                                                 <input type="number" inputMode="decimal" id={k} name={k}
                                                     value={unidadesEspeciales[k] || 0}
                                                     onChange={(e) => handleUnidadEspecialChange(k, e.target.value)}
-                                                    min="0" max="1" step={u.step || 0.5} disabled={loading} />
+                                                    min="0" max={puntosMaximosReales} step={u.step || 0.5} disabled={loading} />
                                                 {u.desbloquedaPorWarlord && <small className="unidad-desbloqueada-label">{t('insc_ind.desbloqueada_por', { nombre: infoWarlord.nombreWarlord })}</small>}
                                             </div>
                                         );
                                     })}
-                                    {permiteGuerreros && (
+                                    {permiteGuerreros && !estaProhibido('guerreros', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="guerreros">{getTropa('guerreros')}{estaProhibido('guerreros', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="guerreros" name="guerreros" value={puntos.guerreros} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('guerreros', infoWarlord.restricciones)} className={estaProhibido('guerreros', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteLegionarios && (
+                                    {permiteLegionarios && !estaProhibido('legionarios', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="legionarios">{getTropa('legionarios')}{estaProhibido('legionarios', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="legionarios" name="legionarios" value={puntos.legionarios} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('legionarios', infoWarlord.restricciones)} className={estaProhibido('legionarios', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteSeguidores && (
+                                    {permiteSeguidores && !estaProhibido('seguidores', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="seguidores">{getTropa('seguidores')}{estaProhibido('seguidores', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="seguidores" name="seguidores" value={puntos.seguidores} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('seguidores', infoWarlord.restricciones)} className={estaProhibido('seguidores', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteLevas && (
+                                    {permiteLevas && !estaProhibido('levas', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="levas">{getTropa('levas')}{estaProhibido('levas', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="levas" name="levas" value={puntos.levas} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('levas', infoWarlord.restricciones)} className={estaProhibido('levas', infoWarlord.restricciones) ? 'input-prohibido' : ''} />
                                         </div>
                                     )}
-                                    {permiteMercenarios && (
+                                    {permiteMercenarios && !estaProhibido('mercenarios', infoWarlord.restricciones) && (
                                         <div className="punto-item">
                                             <label htmlFor="mercenarios">{getTropa('mercenarios')}{estaProhibido('mercenarios', infoWarlord.restricciones) && <span className="prohibido-badge"> ⛔</span>}</label>
                                             <input type="number" inputMode="decimal" id="mercenarios" name="mercenarios" value={puntos.mercenarios} onChange={handlePuntosChange} min="0" max={puntosMaximosReales} step="0.5" disabled={loading || estaProhibido('mercenarios', infoWarlord.restricciones)} className={estaProhibido('mercenarios', infoWarlord.restricciones) ? 'input-prohibido' : ''} />

@@ -358,20 +358,179 @@ export const BANDA_LABELS = {
 
 export const BANDAS_POR_EPOCA = {
     "Vikingos": [
-        { nombre: "VIKINGOS", permiteBerserkers: true },
+        { nombre: "VIKINGOS", permiteBerserkers: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "harald", nombre: "HARALD HARDRADA, Rey de Noruega",  costeEnPuntos: 1,
+                        unidadesEspecialesDesbloqueadas: [{
+                          valor: "varegos",
+                          nombre: "Guardia Varega",
+                          label: " Guarida Varega",
+                          puntos: 1, step: 1,
+                      }],
+                     },
+                    { valor: "ragnar", nombre: "RAGNAR LOTHBROK, Rey de Suecia y Noruega",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
         { nombre: "JOMSVIKINGS",
-             restricciones: { prohibido: ["levas"] } },
-        { nombre: "GALESES" },
-        { nombre: "ANGLO-DANESES" },
-        { nombre: "ANGLO-SAJONES" },
-        { nombre: "NORSE-GAELS" },
-        { nombre: "CAROLINGIOS -CAPETOS" },
-        { nombre: "CAROLINGIOS -MEROVINGIOS" },
-        { nombre: "NORMANDOS" },
-        { nombre: "IRLANDESES", permiteCuraids: true, permitePerros: true },
-        { nombre: "PAGAN RUSS" },
-        { nombre: "ESCOTOS" },
-        { nombre: "ÚLTIMOS ROMANOS" },
+             restricciones: { prohibido: ["levas"] },
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "sigvaldi", nombre: "SIGVALDI STRUT-HARALDSSON, Señor de Jomsborg",  costeEnPuntos: 1,
+                        restriccionesAdicionales: { prohibido: ["guerreros", "levas", "mercenarios"] }
+                     },
+                    { valor: "vagn", nombre: "VAGN AKESSON,, El hermano sin Miedo",  costeEnPuntos: 1 },
+                 ],
+            }], 
+        },
+        { nombre: "GALESES",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "maredudd", nombre: "MAREDUDD AB OWAIN, Rey de los Britanos",  costeEnPuntos: 1 },
+                    { valor: "owen", nombre: "OWEN, Primer Rey de Strathclyde",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "ANGLO-DANESES",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "harold", nombre: "HAROLD GODWINSON, Último Rey Sajón de Inglaterra",  costeEnPuntos: 1 },
+                    { valor: "cnut", nombre: "CNUT, El Grande, Primer Rey Anglo-danés de Inglaterrra",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "ANGLO-SAJONES",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "alfredo", nombre: "ALFREDO El Grande, Rey de Inglaterra",  costeEnPuntos: 1 },
+                    { valor: "athelstan", nombre: "ATHELSTAN, Rey de los Anglosajones, Emperador de Northunbria, Soberano de los Paganos y Guardián de los Bretones",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "NORSE-GAELS",
+             unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "brodir", nombre: "BRODIR DE MAN, El que el acero no puede morder, Hechicero y Regicida",  costeEnPuntos: 1,
+                        // Con Brodir la banda solo puede llevar Guardias, que pasan a llamarse "Equipo Negro"
+                        restriccionesAdicionales: { prohibido: ["guerreros", "levas", "mercenarios"] ,
+                            mensaje: "Con Brodir de Man solo se pueden incluir Guardias (Equipo Negro)",
+                        },
+                        renombrarTropas: { guardias: "Equipo Negro" },
+                     },
+                ],
+            }],
+         },
+        { nombre: "CAROLINGIOS -CAPETOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "carlomagno", nombre: "CARLOMAGNO, Emperador del Oeste",  costeEnPuntos: 1,
+                         unidadesEspecialesDesbloqueadas: [{
+                          valor: "guardia imperial",
+                          nombre: "Guardia Imperial",
+                          label: " Guardia Imperial (es una unidad obligatoria, máx. 2 puntos",
+                          puntos: 1, step: 1,
+                      }],
+                     },
+                    { valor: "roldan", nombre: "ROLDÁN, Comes de la Marca de Bretaña (Su ejercito solo puede llevar unidades a pie)",  costeEnPuntos: 2},
+                ],
+            }],
+         },
+        { nombre: "CAROLINGIOS -MEROVINGIOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "carlomagno", nombre: "CARLOMAGNO, Emperador del Oeste",  costeEnPuntos: 1,
+                         unidadesEspecialesDesbloqueadas: [{
+                          valor: "guardia imperial",
+                          nombre: "Guardia Imperial",
+                          label: " Guardia Imperial (es una unidad obligatoria, máx. 2 puntos",
+                          puntos: 1, step: 1,
+                      }],
+                     },
+                    { valor: "roldan", nombre: "ROLDÁN, Comes de la Marca de Bretaña (Su ejercito solo puede llevar unidades a pie)",  costeEnPuntos: 2},
+                ],
+            }],
+         },
+        { nombre: "NORMANDOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "guillermo", nombre: "GUILLERMO El Conquistador, Duque de Normandía",  costeEnPuntos: 1 },
+                    { valor: "morvan", nombre: "MORVAN LES BREIZH, Fortaleza de Bretaña",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "IRLANDESES", permiteCuraids: true, permitePerros: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "brian", nombre: "BRIAN BORUMA CENNÉTIG, Alto Rey de Irlanda",  costeEnPuntos: 0 },
+                    { valor: "ulf", nombre: "ULF El Terror, El hermano Vengador",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "PAGAN RUSS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "stviatoslav", nombre: "STVIATOSLAV I De Kiev, Príncipe de los Rus, Conquistador de los Jázaros",  costeEnPuntos: 1 },
+                    { valor: "riourik", nombre: "RIOURIK, Primer Príncipe Varego, Señor de Novgorod",  costeEnPuntos: 1, restriccionesAdicionales: { prohibido: ["mercenarios"] }},
+                ],
+            }],           
+         },
+        { nombre: "ESCOTOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "keneth", nombre: "KENNETH MAC ALPIN, Rey de Alba",  costeEnPuntos: 1 },
+                    { valor: "macbeth", nombre: "MACBETH, Último Rey celta de Escocia",  costeEnPuntos: 1,
+                         unidadesEspecialesDesbloqueadas: [{
+                          valor: "normados",
+                          nombre: "Guardias Normandos",
+                          label: " Guardias Normandos (máx. 8 figuras)",
+                          puntos: 1, step: 1,
+                      }],
+                     },
+                ],
+            }],
+         },
+        { nombre: "ÚLTIMOS ROMANOS",
+            // Unidad especial (personaje) con dos tamaños a elegir en un desplegable:
+            //   4 minis → 2 puntos · 8 minis → 3 puntos
+            // "legendaria: true" → solo aparece si el torneo tiene activadas las unidades legendarias
+            unidadesEspeciales: [{
+                valor: "klibanophoroi",
+                nombre: "KLIBANOPHOROI, Puño de Acero Imperial",
+                label: "Klibanophoroi, Puño de Acero Imperial",
+                legendaria: true,
+                puntos: 2,
+                tamanos: [
+                    { minis: 4, puntos: 2 },
+                    { minis: 8, puntos: 3 },
+                ],
+            }],
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "harald", nombre: "HARALD HARDRADA, Capitán de la Guardia Varangiana",  costeEnPuntos: 1,
+                        unidadesEspecialesDesbloqueadas: [{
+                          valor: "varegos",
+                          nombre: "Guardia Varega",
+                          label: "Guardia Varega",
+                          puntos: 1, step: 1,
+                      }],
+                     },
+                ],
+            }],
+         },
         { nombre: "PUEBLOS GERMÁNICOS" },
         { nombre: "LOMBARDOS" },
         { nombre: "PUEBLOS DE LAS ESTEPAS" },
@@ -397,7 +556,7 @@ export const BANDAS_POR_EPOCA = {
         { nombre: "PICTOS" },
         { nombre: "HUNOS" },
         { nombre: "SASÁNIDAS", permiteElefantes: true },
-        { nombre: "ESCOTOS" },
+        { nombre: "ESCOTOS de INVASIONES" },
         { nombre: "ALT CLUT Y MANACO GODODDIN" },
         { nombre: "CYMRY" },
         { nombre: "VÁNDALOS" },
@@ -778,19 +937,123 @@ export const BANDAS_POR_EPOCA = {
         },
     ],
     "Cruzadas": [
-        { nombre: "BIZANTINOS" },
-        { nombre: "CRUZADOS BÁTICOS" },
-        { nombre: "CRUZADOS DE TIERRA SANTA" },
-        { nombre: "ORDENSTAAT" },
-        { nombre: "MOROS" },
-        { nombre: "MILITES CHRISTI", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
-        { nombre: "MUTTATAWI'A", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
-        { nombre: "PRINCIPES DEL ESTE", permiteCarros: true },
-        { nombre: "PUEBLOS PAGANOS" },
-        { nombre: "POLACOS" },
-        { nombre: "SARRACERNOS" },
-        { nombre: "ESPAÑOLES" },
-        { nombre: "MONGOLES", permiteTambor: true },
+        { nombre: "BIZANTINOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "CRUZADOS BÁTICOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+        },
+        { nombre: "CRUZADOS DE TIERRA SANTA",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+        },
+        { nombre: "ORDENSTAAT",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "MOROS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "MILITES CHRISTI", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'],
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "MUTTATAWI'A", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'],
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "PRINCIPES DEL ESTE", permiteCarros: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "PUEBLOS PAGANOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "POLACOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "SARRACERNOS",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "ESPAÑOLES",
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
+        { nombre: "MONGOLES", permiteTambor: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
+                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                ],
+            }],
+         },
         { nombre: "CUMANOS" },
         { nombre: "INCURSORES PAGANOS", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'] },
         { nombre: "ARMENIOS DE CILICIA" },
@@ -1218,6 +1481,24 @@ export const useSagaI18n = () => {
 // FUNCIONES DE DATOS (sin cambios respecto al original)
 // ═══════════════════════════════════════════════════════════════════════════
 
+// ── Unidades especiales con varios tamaños (p.ej. Klibanophoroi: 4 minis 2 pts / 8 minis 3 pts) ──
+// En la composición se guardan los PUNTOS del tamaño elegido; esto devuelve el texto para mostrarlo
+export const textoTamanoUnidad = (unidad, valor) => {
+    const t = (unidad?.tamanos || []).find(x => Number(x.puntos) === Number(valor));
+    return t ? `${t.minis} minis (${t.puntos} pts)` : null;
+};
+
+// Busca la definición de una unidad especial por su clave (valor o nombre) en todas las bandas
+export const buscarUnidadEspecial = (clave) => {
+    for (const ep in BANDAS_POR_EPOCA) {
+        for (const b of BANDAS_POR_EPOCA[ep]) {
+            const u = (b.unidadesEspeciales || []).find(x => (x.valor || x.nombre) === clave);
+            if (u) return u;
+        }
+    }
+    return null;
+};
+
 export const obtenerBandasDisponibles = (epocaTorneo) => {
     if (!epocaTorneo) {
         console.warn('⚠️ obtenerBandasDisponibles: época vacía');
@@ -1419,6 +1700,7 @@ export const obtenerOpcionesWarlordLegendario = (epoca, nombreBanda) => {
             restriccionesAdicionales: opcion.restriccionesAdicionales || null,
             tieneRestricciones: !!opcion.restriccionesAdicionales,
             unidadesEspecialesDesbloqueadas: opcion.unidadesEspecialesDesbloqueadas || [],
+            renombrarTropas: opcion.renombrarTropas || null,
             restricciones: opcion.restricciones || null,
             permiteLegionarios: !!opcion.permiteLegionarios,
             permiteSeguidores: !!opcion.permiteSeguidores,
@@ -1442,6 +1724,7 @@ export const validarWarlordLegendario = (epoca, nombreBanda, warlordSeleccionado
         bandaDesbloqueada: opcionValida.bandaDesbloqueada,
         restriccionesAdicionales: opcionValida.restriccionesAdicionales,
         unidadesEspecialesDesbloqueadas: opcionValida.unidadesEspecialesDesbloqueadas || [],
+        renombrarTropas: opcionValida.renombrarTropas || null,
         permiteLegionarios: !!opcionValida.permiteLegionarios,
         permiteSeguidores: !!opcionValida.permiteSeguidores,
     };
@@ -1537,9 +1820,22 @@ export const obtenerInfoCompletaWarlord = (epoca, nombreBanda, warlordSelecciona
         tieneBandaDesbloqueada:!!validacion.bandaDesbloqueada,
         restricciones: obtenerRestriccionesCombinadas(epoca, nombreBanda, warlordSeleccionado),
         unidadesDesbloqueadas: validacion.unidadesEspecialesDesbloqueadas || [],
+        renombrarTropas: validacion.renombrarTropas || null,
+        mensajeRestricciones: validacion.restriccionesAdicionales?.mensaje || null,
         permiteLegionarios: !!validacion.permiteLegionarios,
         permiteSeguidores: !!validacion.permiteSeguidores,
     };
+};
+
+// Nombre de una tropa cuando el warlord la renombra (p.ej. Brodir: guardias → "Equipo Negro").
+// warlord = objeto warlordLegendario guardado en la composición (o su valor); devuelve null si no cambia
+export const renombreTropaWarlord = (tipoTropa, warlord, epoca = null, nombreBanda = null) => {
+    if (!warlord) return null;
+    if (typeof warlord === 'object' && warlord.renombrarTropas?.[tipoTropa]) return warlord.renombrarTropas[tipoTropa];
+    const valor = typeof warlord === 'object' ? warlord.valor : warlord;
+    if (!valor || !nombreBanda) return null;
+    const ops = obtenerOpcionesWarlordLegendario(epoca, nombreBanda);
+    return ops?.opciones.find(o => o.valor === valor)?.renombrarTropas?.[tipoTropa] || null;
 };
 
 export const tieneWarlordLegendario = (epoca, nombreBanda) => {

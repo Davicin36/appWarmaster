@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { obtenerConfiguracionBanda, obtenerOpcionesWarlordLegendario, useSagaI18n } from '@/componentesSaga/funcionesSaga/constantesFuncionesSaga';
+import { obtenerConfiguracionBanda, obtenerOpcionesWarlordLegendario, textoTamanoUnidad, renombreTropaWarlord, useSagaI18n } from '@/componentesSaga/funcionesSaga/constantesFuncionesSaga';
 
 // ── Helpers de puntos (sin cambio, no afecta i18n) ───────────────────────────
 
@@ -126,7 +126,7 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
             )}
 
             <ul>
-                {composicion.guardias > 0 && <li>{getTropa('guardias')}: {parseFloat(composicion.guardias)}</li>}
+                {composicion.guardias > 0 && <li>{renombreTropaWarlord('guardias', warlord, inscrito?.epoca, banda) || getTropa('guardias')}: {parseFloat(composicion.guardias)}</li>}
                 {composicion.berserkers > 0 && <li className="unidad-berserkers">{getTropa('berserkers')}: {parseFloat(composicion.berserkers)}</li>}
                 {composicion.elefantes > 0 && <li>{getTropa('elefantes')}: {parseFloat(composicion.elefantes)}</li>}
                 {composicion.carros > 0 && <li>{getTropa('carros')}: {parseFloat(composicion.carros)}</li>}
@@ -137,7 +137,7 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
 
                 {composicion.unidadesEspeciales && Object.entries(composicion.unidadesEspeciales).map(([key, value]) => {
                     if (value <= 0) return null;
-                    let unidad = config?.unidadesEspeciales?.find(u => u.nombre === key);
+                    let unidad = config?.unidadesEspeciales?.find(u => (u.valor || u.nombre) === key);
                     if (!unidad && warlord) {
                         const epocaTorneo = torneo?.epocas_disponibles || inscrito?.epoca;
                         if (epocaTorneo) {
@@ -150,10 +150,11 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                         }
                     }
                     const nombre = getTropa(key) !== key ? getTropa(key) : (unidad?.label || unidad?.nombre || key);
-                    const esLegendaria= (unidad?.puntos || 0) >= 2;
+                    const esLegendaria= (unidad?.puntos || 0) >= 2 || !!unidad?.legendaria;
+                    const tamano = textoTamanoUnidad(unidad, value);
                     return (
                         <li key={key} className={esLegendaria ? 'unidad-legendaria' : ''}>
-                            {esLegendaria && '⭐ '}{nombre}: {parseFloat(value)}
+                            {esLegendaria && '⭐ '}{nombre}: {tamano || parseFloat(value)}
                         </li>
                     );
                 })}
@@ -321,7 +322,7 @@ function VistaInformacionSaga({ inscritos, equipos, tipoTorneo, torneo, listasOc
                                                                 </div>
                                                             ) : (
                                                                 <div className="puntos-detalle">
-                                                                    {composicion.guardias    > 0 && <span>{getTropa('guardias')}: {parseFloat(composicion.guardias)}</span>}
+                                                                    {composicion.guardias    > 0 && <span>{renombreTropaWarlord('guardias', warlord, miembro.epoca, miembro.faccion) || getTropa('guardias')}: {parseFloat(composicion.guardias)}</span>}
                                                                     {composicion.berserkers  > 0 && <span className="unidad-berserkers-inline">{getTropa('berserkers')}: {parseFloat(composicion.berserkers)}</span>}
                                                                     {composicion.elefantes   > 0 && <span>{getTropa('elefantes')}: {parseFloat(composicion.elefantes)}</span>}
                                                                     {composicion.carros      > 0 && <span>{getTropa('carros')}: {parseFloat(composicion.carros)}</span>}
@@ -332,12 +333,13 @@ function VistaInformacionSaga({ inscritos, equipos, tipoTorneo, torneo, listasOc
                                                                     {composicion.unidadesEspeciales && Object.entries(composicion.unidadesEspeciales).map(([key, value]) => {
                                                                         if (value <= 0) return null;
                                                                         const cfg2  = bandaFinal ? obtenerConfiguracionBanda(bandaFinal) : null;
-                                                                        const unidad= cfg2?.unidadesEspeciales?.find(u => u.nombre === key);
+                                                                        const unidad= cfg2?.unidadesEspeciales?.find(u => (u.valor || u.nombre) === key);
                                                                         const label = getTropa(key) !== key ? getTropa(key) : (unidad?.label || key);
-                                                                        const esLeg = (unidad?.puntos || 0) >= 2;
+                                                                        const esLeg = (unidad?.puntos || 0) >= 2 || !!unidad?.legendaria;
+                                                                        const tamano = textoTamanoUnidad(unidad, value);
                                                                         return (
                                                                             <span key={key} className={esLeg ? 'unidad-legendaria-inline' : ''}>
-                                                                                {esLeg && '⭐ '}{label}: {parseFloat(value)}
+                                                                                {esLeg && '⭐ '}{label}: {tamano || parseFloat(value)}
                                                                             </span>
                                                                         );
                                                                     })}

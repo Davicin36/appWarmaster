@@ -86,7 +86,7 @@ function Principal({ onOpenLogin }) {
             FOW: `/torneosFow/${torneo.id}/detalles`,
             EPIC: `/torneosEpic/${torneo.id}/detalles`,
             DRACULA: `/torneosDracula/${torneo.id}/detalles`,
-            MORDHEIM: `/torneosMordheim/${torneo.id}/detalles`,
+            MORDHEIM: `/torneosMorheim/${torneo.id}/detalles`,   // la ruta de la app es /torneosMorheim (sin la d)
         };
         if (rutas[torneo.sistema]) navigate(rutas[torneo.sistema]);
     };

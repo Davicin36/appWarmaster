@@ -216,6 +216,8 @@ router.get('/torneo/:torneoId', async (req, res) => {
         ts.puntos_banda,
         ts.participantes_max,
         ts.estado,
+        ts.listas_ocultas_saga,
+        (COALESCE(ts.listas_ocultas_saga, 1) = 0) AS listas_visibles,
         ts.bases_nombre,
         ts.base_tamaño,
         ts.created_by,
@@ -3380,10 +3382,34 @@ router.get('/:torneoId/bases-pdf', async (req, res) => {
   }
 });
 
-// =====DESCARGAR PDF DE LISTAS DE EJERCITO=====
+// =====MOSTRAR / OCULTAR LAS LISTAS (ORGANIZADORES)=====
+// Columna listas_ocultas_saga (solo cuenta ANTES de empezar el torneo):
+//   0 → cualquiera puede verlas ya · 1 → solo el propio jugador y los organizadores
+// Con el torneo en curso o finalizado las listas son públicas siempre.
 
-// =====VER / DESCARGAR PDF DE LISTA DE EJÉRCITO (PÚBLICA)=====
-// Cualquiera puede verla una vez el torneo ha empezado (en_curso o finalizado)
+router.put('/:torneoId/listasVisibles', verificarToken, verificarOrganizadorTorneo, async (req, res) => {
+  try {
+    const { torneoId } = req.params;
+    const visibles = req.body.visibles === true || req.body.visibles === 1 || req.body.visibles === '1' || req.body.visibles === 'true';
+
+    const [r] = await pool.execute(
+      `UPDATE torneos_sistemas SET listas_ocultas_saga = ? WHERE id = ? AND sistema = 'DRACULA'`,
+      [visibles ? 0 : 1, torneoId]
+    );
+    if (r.affectedRows === 0) {
+      return res.status(404).json(errorResponse('Torneo no encontrado'));
+    }
+
+    res.json(successResponse(visibles ? 'Listas visibles para todos' : 'Listas ocultas', { listas_visibles: visibles ? 1 : 0, listas_ocultas_saga: visibles ? 0 : 1 }));
+  } catch (error) {
+    console.error('❌ Error al cambiar la visibilidad de las listas:', error);
+    res.status(500).json(errorResponse('Error al cambiar la visibilidad de las listas'));
+  }
+});
+
+// =====VER / DESCARGAR PDF DE LISTA DE UN JUGADOR=====
+// Públicas siempre con el torneo empezado (en_curso o finalizado); antes, si el organizador las ha mostrado.
+// El propio jugador y los organizadores la ven siempre (token opcional en la cabecera).
 // ?ver=1 → se abre en el navegador; sin parámetro → se descarga
 
 router.get('/:torneoId/listasEjercitos-pdf/:jugadorId', async (req, res) => {
@@ -3391,21 +3417,21 @@ router.get('/:torneoId/listasEjercitos-pdf/:jugadorId', async (req, res) => {
     const { torneoId, jugadorId } = req.params;
 
     const [result] = await pool.execute(`
-      SELECT jtd.lista_ejercito, jtd.lista_nombre, ts.estado
-      FROM jugador_torneo_dracula jtd
-      INNER JOIN torneos_sistemas ts ON ts.id = jtd.torneo_id
-      WHERE jtd.torneo_id = ? AND jtd.jugador_id = ?
+      SELECT jt.lista_ejercito, jt.lista_nombre, ts.estado, (COALESCE(ts.listas_ocultas_saga, 1) = 0) AS listas_visibles
+      FROM jugador_torneo_dracula jt
+      INNER JOIN torneos_sistemas ts ON ts.id = jt.torneo_id
+      WHERE jt.torneo_id = ? AND jt.jugador_id = ?
     `, [torneoId, jugadorId]);
 
     if (result.length === 0) {
       return res.status(404).json(errorResponse('Inscripción no encontrada'));
     }
 
-    const { lista_ejercito, lista_nombre, estado } = result[0];
+    const { lista_ejercito, lista_nombre, estado, listas_visibles } = result[0];
+    // Con el torneo empezado son públicas sí o sí; antes, solo si el organizador las ha mostrado
+    const publica = ['en_curso', 'finalizado'].includes(estado) || Number(listas_visibles) === 1;
 
-    // Públicas con el torneo empezado. Antes de empezar solo las ven
-    // el propio jugador y los organizadores (token opcional en la cabecera)
-    if (!['en_curso', 'finalizado'].includes(estado)) {
+    if (!publica) {
       let userId = null;
       const authHeader = req.headers['authorization'];
       if (authHeader) {
@@ -3434,16 +3460,16 @@ router.get('/:torneoId/listasEjercitos-pdf/:jugadorId', async (req, res) => {
 
       if (!permitido) {
         return res.status(403).json(
-          errorResponse('Las listas se pueden ver cuando empiece el torneo')
+          errorResponse('Las listas se podrán ver cuando empiece el torneo')
         );
       }
     }
 
     if (!lista_ejercito) {
-      return res.status(404).json(errorResponse('Este jugador no ha subido lista de ejército'));
+      return res.status(404).json(errorResponse('Este jugador no ha subido su lista'));
     }
 
-    const nombre = (lista_nombre || 'lista_ejercito.pdf').replace(/"/g, '');
+    const nombre = (lista_nombre || 'lista.pdf').replace(/"/g, '');
     const modo = req.query.ver ? 'inline' : 'attachment';
 
     res.setHeader('Content-Type', 'application/pdf');
@@ -3451,10 +3477,11 @@ router.get('/:torneoId/listasEjercitos-pdf/:jugadorId', async (req, res) => {
     res.send(lista_ejercito);
 
   } catch (error) {
-    console.error('❌ Error al descargar PDF:', error);
-    res.status(500).json(errorResponse('Error al descargar el PDF'));
+    console.error('❌ Error al descargar la lista:', error);
+    res.status(500).json(errorResponse('Error al descargar la lista'));
   }
 });
+
 
 
 export default router;

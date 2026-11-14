@@ -281,6 +281,8 @@ router.get('/torneo/:torneoId', async (req, res) => {
         ts.warlord_punto_victoria,
         ts.puntosDeTorneo,
         ts.misiones_secundarias,
+        ts.listas_ocultas_saga,
+        (COALESCE(ts.listas_ocultas_saga, 1) = 0) AS listas_visibles,
         ts.partida_ronda_1,
         ts.partida_ronda_2,
         ts.partida_ronda_3,
@@ -2337,8 +2339,10 @@ router.patch('/:torneoId/toggleListas', verificarToken, verificarOrganizadorTorn
             'UPDATE torneos_sistemas SET listas_ocultas_saga = ? WHERE id = ?',
             [listas_ocultas ? 1 : 0, torneoId]
         );
-        
-        console.log('✅ Update resultado:', result);
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json(errorResponse('Torneo no encontrado'));
+        }
         res.json(successResponse('Visibilidad de listas actualizada', { listas_ocultas }));
     } catch (error) {
         console.error('❌ Error toggle listas:', error);

@@ -131,16 +131,45 @@ function VerTorneo({ onOpenLogin }) {
         }
     };
 
+    // Sistemas con botón para mostrar / ocultar las listas (columna listas_ocultas_saga)
+    const SISTEMAS_CON_LISTAS = ['SAGA', 'WARMASTER', 'FOW', 'EPIC', 'DRACULA', 'MORDHEIM'];
+    const listasOcultasActual = (tor) => Number(tor?.listas_ocultas_saga ?? 1) === 1;
+
     const toggleListas = async () => {
         try {
-            const nuevoEstado = !torneo.listas_ocultas_saga;
-            await torneosSagaApi.toggleListas(torneoId, nuevoEstado);
-            setTorneo(prev => ({ ...prev, listas_ocultas_saga: nuevoEstado }));
+            const nuevoOculto = !listasOcultasActual(torneo);
+            if (torneo.sistema === 'SAGA') {
+                await torneosSagaApi.toggleListas(torneoId, nuevoOculto);
+            } else {
+                // Resto de sistemas: PUT /:torneoId/listasVisibles
+                const api = APIS_POR_SISTEMA[torneo.sistema];
+                if (typeof api?.request === 'function') {
+                    await api.request(`/${torneoId}/listasVisibles`, {
+                        method: 'PUT',
+                        body: { visibles: !nuevoOculto }
+                    });
+                } else {
+                    const r = await fetch(`${api.baseURL}/${torneoId}/listasVisibles`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+                        body: JSON.stringify({ visibles: !nuevoOculto })
+                    });
+                    if (!r.ok) throw new Error('No se pudo cambiar la visibilidad de las listas');
+                }
+            }
+            setTorneo(prev => ({ ...prev, listas_ocultas_saga: nuevoOculto ? 1 : 0, listas_visibles: nuevoOculto ? 0 : 1 }));
         } catch (error) {
             console.error('Error:', error);
             alert(t('ver_torneo.error_listas'));
         }
     };
+
+    // Organizador: creador o coorganizador (cada backend lo devuelve con un nombre distinto)
+    const usuarioActualId = (() => {
+        const token = localStorage.getItem('token');
+        if (!token) return null;
+        try { return JSON.parse(atob(token.split('.')[1])).userId; } catch { return null; }
+    })();
 
     const rutaEdicionPorSistema = {
         'SAGA':     'torneosSaga',
@@ -177,6 +206,11 @@ function VerTorneo({ onOpenLogin }) {
             </div>
         </div>
     );
+
+    const esOrganizador =
+        Number(torneo.soy_organizador) === 1 ||
+        Number(torneo.es_coorganizador) === 1 ||
+        (!!usuarioActualId && Number(torneo.created_by) === Number(usuarioActualId));
 
     const totalInscritos = torneo.tipo_torneo === 'Por equipos' ? equipos.length : inscritos.length;
     const maxInscritos   = torneo.tipo_torneo === 'Por equipos' ? torneo.equipos_max || 0 : torneo.participantes_max || 0;
@@ -274,18 +308,45 @@ function VerTorneo({ onOpenLogin }) {
                                 </button>
                             )}
 
-                            {torneo.soy_organizador === 1 && torneo.sistema === 'SAGA' && (
-                                <button
-                                    className={torneo.listas_ocultas_saga ? "vt-btn-listas-ocultas" : "vt-btn-listas-visibles"}
-                                    onClick={toggleListas}
-                                >
-                                    {torneo.listas_ocultas_saga
-                                        ? <><span className="vt-btn-icon">🔒</span> {t('ver_torneo.listas_ocultas')}</>
-                                        : <><span className="vt-btn-icon">👁️</span> {t('ver_torneo.listas_visibles')}</>
-                                    }
-                                </button>
-                            )}
                         </div>
+
+                        {/* ── BOTONES DE ORGANIZADOR (a la derecha) ── */}
+                        {esOrganizador && (
+                            <div className="torneo-acciones torneo-acciones-organizador"
+                                style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' }}>
+                                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                    <button
+                                        className="vt-btn-unirse vt-btn-administrar"
+                                        style={{ background: 'linear-gradient(135deg, #1e88e5, #1565c0)', color: '#fff', border: 'none' }}
+                                        onClick={() => navigate(`/administrarTorneo/${torneo.id}`)}
+                                        title={t('ver_torneo.ir_administrar', { defaultValue: 'Ir al panel de administración del torneo' })}
+                                    >
+                                        <span className="vt-btn-icon">🔧</span> {t('ver_torneo.administrar', { defaultValue: 'Administrar' })}
+                                    </button>
+
+                                    {SISTEMAS_CON_LISTAS.includes(torneo.sistema) && torneo.estado === 'pendiente' && (
+                                        <button
+                                            className={listasOcultasActual(torneo) ? "vt-btn-listas-ocultas" : "vt-btn-listas-visibles"}
+                                            onClick={toggleListas}
+                                        >
+                                            {listasOcultasActual(torneo)
+                                                ? <><span className="vt-btn-icon">🔒</span> {t('ver_torneo.listas_ocultas')}</>
+                                                : <><span className="vt-btn-icon">👁️</span> {t('ver_torneo.listas_visibles')}</>
+                                            }
+                                        </button>
+                                    )}
+                                </div>
+                                {SISTEMAS_CON_LISTAS.includes(torneo.sistema) && (
+                                    <small style={{ color: '#fff', opacity: 0.9 }}>
+                                        {torneo.estado !== 'pendiente'
+                                            ? '👁️ Torneo empezado: las listas son visibles para todos.'
+                                            : listasOcultasActual(torneo)
+                                                ? '🙈 Listas ocultas hasta que empiece el torneo (las veis los organizadores y cada jugador la suya).'
+                                                : '👁️ Listas visibles para todos ya, antes de empezar.'}
+                                    </small>
+                                )}
+                            </div>
+                        )}
 
                         {torneo.bases_nombre && (
                             <div className="torneo-bases">
@@ -315,10 +376,11 @@ function VerTorneo({ onOpenLogin }) {
             <div className="contenido-principal">
                 {vistaActual === 'informacion' && (
                     <VistaInformacionPublica
+                        key={`listas-${torneo.listas_ocultas_saga}`}
                         tipoJuego={torneo.sistema} inscritos={inscritos} equipos={equipos}
                         tipoTorneo={torneo.tipo_torneo} estadoTorneo={torneo.estado}
                         torneoId={torneoId}
-                        listasOcultas={torneo.estado === 'pendiente' && !torneo.soy_organizador ? (torneo.listas_ocultas_saga ?? true) : false}
+                        listasOcultas={!esOrganizador && torneo.estado === 'pendiente' && listasOcultasActual(torneo)}
                     />
                 )}
                 {vistaActual === 'emparejamientos' && (

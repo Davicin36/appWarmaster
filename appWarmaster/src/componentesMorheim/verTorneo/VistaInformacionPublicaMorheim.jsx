@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 import torneosMorheimApi from '@/servicios/apiMorheim';
 
@@ -6,7 +6,42 @@ function VistaInformacionMorheim({ inscritos, tipoTorneo, estadoTorneo, torneoId
     const [loadingPdf, setLoadingPdf] = useState(null);
     const [error, setError] = useState('');
 
-    const mostrarPDF = estadoTorneo === 'en_curso' || estadoTorneo === 'finalizado';
+    // ── Visibilidad de las listas (el botón para cambiarla está en la cabecera del torneo) ──
+    const [listasVisibles, setListasVisibles] = useState(true);
+    const [esOrganizador, setEsOrganizador] = useState(false);
+
+    useEffect(() => {
+        if (!torneoId) return;
+        let activo = true;
+        (async () => {
+            try {
+                const resp = await torneosMorheimApi.obtenerTorneo(torneoId);
+                const torneo = resp?.data?.torneo || resp?.torneo || resp;
+                if (!activo || !torneo) return;
+
+                // listas_ocultas_saga: 1 = ocultas, 0 = visibles
+                setListasVisibles(torneo.listas_visibles !== undefined
+                    ? Number(torneo.listas_visibles) === 1
+                    : Number(torneo.listas_ocultas_saga ?? 1) === 0);
+
+                let usuarioId = null;
+                const token = localStorage.getItem('token');
+                if (token) {
+                    try { usuarioId = JSON.parse(atob(token.split('.')[1])).userId; } catch { usuarioId = null; }
+                }
+                setEsOrganizador(
+                    !!usuarioId && (Number(torneo.created_by) === Number(usuarioId) || Number(torneo.es_coorganizador) === 1)
+                );
+            } catch (err) {
+                console.error('❌ Error al cargar el torneo:', err);
+            }
+        })();
+        return () => { activo = false; };
+    }, [torneoId]);
+
+    const torneoEmpezado = estadoTorneo === 'en_curso' || estadoTorneo === 'finalizado';
+    // Con el torneo empezado, siempre; antes, solo organizadores o si el organizador las ha mostrado
+    const mostrarPDF = esOrganizador || torneoEmpezado || listasVisibles;
 
     const handleVerLista = async (jugador) => {
         if (!jugador.lista_nombre) {

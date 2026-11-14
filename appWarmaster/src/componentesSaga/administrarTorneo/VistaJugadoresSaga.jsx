@@ -7,6 +7,8 @@ import AnadirParticipantesTorneos from '@/componente/vistasAdministrarTorneos/An
 import { 
     obtenerConfiguracionBanda,
     obtenerOpcionesWarlordLegendario,
+    textoTamanoUnidad,
+    renombreTropaWarlord,
     useSagaI18n
 } from '@/componentesSaga/funcionesSaga/constantesFuncionesSaga';
 
@@ -137,7 +139,7 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                 </div>
             )}
             <ul>
-                {composicion.guardias    > 0 && <li>{getTropa('guardias')}: {parseFloat(composicion.guardias)}</li>}
+                {composicion.guardias    > 0 && <li>{renombreTropaWarlord('guardias', warlord, inscrito?.epoca, banda) || getTropa('guardias')}: {parseFloat(composicion.guardias)}</li>}
                 {composicion.berserkers  > 0 && <li className="unidad-berserkers">{getTropa('berserkers')}: {parseFloat(composicion.berserkers)}</li>}
                 {composicion.elefantes   > 0 && <li>{getTropa('elefantes')}: {parseFloat(composicion.elefantes)}</li>}
                 {composicion.carros      > 0 && <li>{getTropa('carros')}: {parseFloat(composicion.carros)}</li>}
@@ -147,7 +149,7 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                 {composicion.cerdos      > 0 && <li className="unidad-cerdos">{t('insc_equipo.cerdos_incendiarios')}: {parseFloat(composicion.cerdos)}</li>}
                 {composicion.unidadesEspeciales && Object.entries(composicion.unidadesEspeciales).map(([key, value]) => {
                     if (value <= 0) return null;
-                    let unidad = config?.unidadesEspeciales?.find(u => u.nombre === key);
+                    let unidad = config?.unidadesEspeciales?.find(u => (u.valor || u.nombre) === key);
                     if (!unidad && warlord) {
                         const epocaTorneo = inscrito?.epoca || torneo?.epocas_disponibles;
                         if (epocaTorneo) {
@@ -160,10 +162,11 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                         }
                     }
                     const nombre      = unidad?.nombre || key;
-                    const esLegendaria= (unidad?.puntos || 0) >= 2;
+                    const esLegendaria= (unidad?.puntos || 0) >= 2 || !!unidad?.legendaria;
+                    const tamano      = textoTamanoUnidad(unidad, value);
                     return (
                         <li key={key} className={esLegendaria ? 'unidad-legendaria' : ''}>
-                            {esLegendaria && '⭐ '}{nombre}: {parseFloat(value)}
+                            {esLegendaria && '⭐ '}{nombre}: {tamano || parseFloat(value)}
                         </li>
                     );
                 })}

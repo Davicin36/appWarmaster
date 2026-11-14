@@ -2,12 +2,15 @@ import React, { useState } from 'react';
 
 import torneosWarmasterApi from '@/servicios/apiWarmaster';
 
-function VistaInformacionWarmaster({ inscritos = [], estadoTorneo, torneoId }) {
+function VistaInformacionWarmaster({ inscritos = [], estadoTorneo, torneoId, listasOcultas }) {
     const [loadingPdf, setLoadingPdf] = useState(null);
     const [error, setError] = useState('');
 
-    // Las listas son públicas una vez empezado el torneo
-    const mostrarPDF = estadoTorneo === 'en_curso' || estadoTorneo === 'finalizado';
+    // Con el torneo empezado las listas son públicas sí o sí.
+    // Antes de empezar, solo si el organizador las ha hecho visibles (o si eres organizador):
+    // VerTorneo manda listasOcultas = false en ese caso.
+    const torneoEmpezado = estadoTorneo === 'en_curso' || estadoTorneo === 'finalizado';
+    const mostrarPDF = torneoEmpezado || listasOcultas === false;
 
     // El backend manda tiene_lista (ya no manda el PDF)
     const tieneLista = (j) => Number(j.tiene_lista ?? j.lista_ejercito) === 1 || j.tiene_lista === true || !!j.lista_nombre;
@@ -60,6 +63,11 @@ function VistaInformacionWarmaster({ inscritos = [], estadoTorneo, torneoId }) {
                 )}
 
                 <h2>👤 Jugadores Inscritos ({inscritos.length})</h2>
+                {!mostrarPDF && inscritos.length > 0 && (
+                    <p className="pdf-no-disponible" style={{ margin: '0 0 1rem' }}>
+                        🔒 Las listas se podrán ver cuando empiece el torneo.
+                    </p>
+                )}
                 {inscritos.length === 0 ? (
                     <div className="empty-message">
                         <p>📭 Aún no hay jugadores inscritos en este torneo.</p>
