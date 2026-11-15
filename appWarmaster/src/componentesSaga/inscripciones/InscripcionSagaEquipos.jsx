@@ -9,6 +9,11 @@ import {
     procesarEpocasYBandas,
     obtenerConfiguracionBanda,
     permiteTipoTropa,
+    esMejoraDeTropa,
+    unidadBloqueadaPorPersonaje,
+    grupoMejora,
+    estiloBotonMejora,
+    buscarUnidadEspecial,
     obtenerOpcionesWarlordLegendario,
     obtenerInfoCompletaWarlord,
     calcularPuntosDisponibles,
@@ -151,13 +156,20 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
         // Si ni la banda ni el nuevo warlord permiten legionarios/seguidores, se ponen a 0
         {const c=obtenerConfiguracionBanda(m[idx].banda,m[idx].epoca);const iw=vf?obtenerInfoCompletaWarlord(m[idx].epoca,m[idx].banda,vf):{};
          if(!c.permiteLegionarios&&!iw.permiteLegionarios) m[idx].puntos={...m[idx].puntos,legionarios:0};
-         if(!c.permiteSeguidores&&!iw.permiteSeguidores) m[idx].puntos={...m[idx].puntos,seguidores:0};}
+         if(!c.permiteSeguidores&&!iw.permiteSeguidores) m[idx].puntos={...m[idx].puntos,seguidores:0};
+         // Personaje legendario o unidad legendaria, no las dos (salvo MOROS): se quitan las unidades legendarias
+         const bloq=(c.unidadesEspeciales||[]).filter(u=>unidadBloqueadaPorPersonaje(u,c,vf)).map(u=>u.valor||u.nombre);
+         if(bloq.length>0){const ue={...(m[idx].unidadesEspeciales||{})};bloq.forEach(k=>delete ue[k]);m[idx].unidadesEspeciales=ue;}}
         if(vf){
             const info=obtenerInfoCompletaWarlord(m[idx].epoca,m[idx].banda,vf);
             if(info.restricciones.prohibido.length>0){
                 const p={...m[idx].puntos}; let cambios=false;
                 info.restricciones.prohibido.forEach(tipo=>{if(p[tipo]>0){p[tipo]=0;cambios=true;}});
                 if(cambios){m[idx].puntos=p; setTimeout(()=>alert(`⚠️ ${t('insc_equipo.aviso_reset_warlord',{nombre:m[idx].nombre})}`),100);}
+                // Se quitan las mejoras de tropa cuya tropa base queda prohibida
+                const ue={...(m[idx].unidadesEspeciales||{})};
+                Object.keys(ue).forEach(k=>{const u=buscarUnidadEspecial(k);if(esMejoraDeTropa(u)&&info.restricciones.prohibido.includes(u.sustituye))delete ue[k];});
+                m[idx].unidadesEspeciales=ue;
             }
         }
         setMiembrosEquipo(m);
@@ -165,6 +177,14 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
 
     const actualizarPuntos = (idx,tipo,val) => { const m=[...miembrosEquipo]; m[idx].puntos[tipo]=parseFloat(val)||0; if(tipo==='mercenarios'&&parseFloat(val)===0) m[idx].detalleMercenarios=""; setMiembrosEquipo(m); };
     const actualizarUnidadEspecial=(idx,k,val)=>{const m=[...miembrosEquipo];m[idx].unidadesEspeciales[k]=parseFloat(val)||0;setMiembrosEquipo(m);};
+    // Mejoras de tropa: al elegir una se quitan las demás de su grupo (solo puede haber una)
+    const activarMejora=(idx,u,activar,disponibles)=>{
+        const m=[...miembrosEquipo];const ue={...(m[idx].unidadesEspeciales||{})};
+        if(activar)disponibles.filter(x=>esMejoraDeTropa(x)&&grupoMejora(x)===grupoMejora(u)).forEach(x=>{delete ue[x.valor||x.nombre];});
+        const k=u.valor||u.nombre;
+        if(activar)ue[k]=u.puntos;else delete ue[k];
+        m[idx]={...m[idx],unidadesEspeciales:ue};setMiembrosEquipo(m);
+    };
     // Unidades gratuitas (0 puntos): se marcan sí/no y no suman puntos
     const actualizarUnidadGratuita=(idx,k,marcada)=>{const m=[...miembrosEquipo];m[idx].unidadesGratuitas={...(m[idx].unidadesGratuitas||{}),[k]:marcada};if(m[idx].unidadesEspeciales?.[k]!==undefined){const ue={...m[idx].unidadesEspeciales};delete ue[k];m[idx].unidadesEspeciales=ue;}setMiembrosEquipo(m);};
     const actualizarOpcionBanda=(idx,id,val)=>{const m=[...miembrosEquipo];m[idx].opcionesBanda[id]=val;setMiembrosEquipo(m);};
@@ -216,6 +236,21 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
         if(mp.length>0){setError(t('insc_equipo.val_puntos_incorrectos',{nombres:mp.map(m=>m.nombre).join(', ')}));return;}
         for(const m of mc){const c=obtenerConfiguracionBanda(m.banda,m.epoca);if(c.opcionesBanda?.length>0){for(const o of c.opcionesBanda){if(o.obligatorio&&!m.opcionesBanda[o.id]){setError(t('insc_equipo.val_opcion_banda',{nombre:m.nombre,opcion:o.label}));return;}}}}
         for(const m of mc){if(m.warlordSeleccionado){const info=obtenerInfoCompletaWarlord(m.epoca,m.banda,m.warlordSeleccionado);const comp={elefantes:m.puntos.elefantes,carros:m.puntos.carros,levas:m.puntos.levas,guardias:m.puntos.guardias,guerreros:m.puntos.guerreros,mercenarios:m.puntos.mercenarios};const v=validarComposicionBanda(comp,info.restricciones);if(!v.valido){setError(t('insc_equipo.val_restricciones_warlord',{nombre:m.nombre,errores:v.errores.join(', ')}));return;}}}
+        // Personaje legendario y unidad legendaria son excluyentes (salvo MOROS)
+        for(const m of mc){
+            const c=obtenerConfiguracionBanda(m.banda,m.epoca);
+            const u=(c.unidadesEspeciales||[]).find(x=>unidadBloqueadaPorPersonaje(x,c,m.warlordSeleccionado)&&(m.unidadesEspeciales?.[x.valor||x.nombre]||0)>0);
+            if(u){setError(`${m.nombre}: no puede llevar a la vez personaje legendario y ${u.nombre}, elige uno de los dos`);return;}
+        }
+        // Una mejora de tropa (p.ej. Hermandad de la Espada) necesita que se lleve la tropa que sustituye
+        for(const m of mc){
+            const infoM=obtenerInfoCompletaWarlord(m.epoca,m.banda,m.warlordSeleccionado);
+            for(const [k,v] of Object.entries(m.unidadesEspeciales||{})){
+                if(!(v>0))continue;
+                const u=buscarUnidadEspecial(k)||(infoM.unidadesDesbloqueadas||[]).find(x=>(x.valor||x.nombre)===k);
+                if(esMejoraDeTropa(u)&&!(m.puntos[u.sustituye]>0)){setError(`${m.nombre}: ${u.nombre} necesita incluir ${infoM.renombrarTropas?.[u.sustituye]||getTropa(u.sustituye)}`);return;}
+            }
+        }
         for(const m of mv){if(m.banda&&m.puntos.mercenarios>0&&!m.detalleMercenarios.trim()){setError(t('insc_equipo.val_detalle_mercenarios',{nombre:m.nombre}));return;}}
         const emails=mv.map(m=>m.email.toLowerCase());
         if(new Set(emails).size!==emails.length){setError(t('insc_equipo.val_emails_duplicados'));return;}
@@ -286,7 +321,7 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                             const pfLeg=!!(cfg?.permiteLegionarios||infoW.permiteLegionarios)&&noP('legionarios'),pfSeg=!!(cfg?.permiteSeguidores||infoW.permiteSeguidores)&&noP('seguidores');
                             const pfGd=permiteTipoTropa(cfg||{},'guardias')&&noP('guardias'),pfGr=permiteTipoTropa(cfg||{},'guerreros')&&noP('guerreros'),pfL=permiteTipoTropa(cfg||{},'levas')&&noP('levas'),pfM=permiteTipoTropa(cfg||{},'mercenarios')&&noP('mercenarios');
                             const pfCe=cfg?.epoca==='Ánibal'&&torneo?.unidades_legendarias===1&&noP('cerdos');
-                            const uniEsp=(()=>{const b=(cfg?.unidadesEspeciales||[]).filter(u=>!u.legendaria||Number(torneo?.unidades_legendarias)===1);const d=infoW.unidadesDesbloqueadas||[];const t=[...b];d.forEach(u=>{if(!t.find(x=>x.nombre===u.nombre))t.push({...u,desbloquedaPorWarlord:true});});return t;})();
+                            const uniEsp=(()=>{const b=(cfg?.unidadesEspeciales||[]).filter(u=>!u.legendaria||Number(torneo?.unidades_legendarias)===1).filter(u=>!unidadBloqueadaPorPersonaje(u,cfg,miembro.warlordSeleccionado));const d=infoW.unidadesDesbloqueadas||[];const t=[...b];d.forEach(u=>{if(!t.find(x=>x.nombre===u.nombre))t.push({...u,desbloquedaPorWarlord:true});});return t;})();
                             const opcBandaTrad=traducirOpciones(cfg?.opcionesBanda);
                             const tiposTrad=traducirTiposT(cfg?.tiposTropaPersonalizados);
                             return (
@@ -342,6 +377,7 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                                                     <option value="">{t('insc_equipo.sin_warlord')}</option>
                                                     {opWarlord.opciones.map(o=><option key={o.valor} value={o.valor}>{o.nombreCompleto}{o.tieneBandaDesbloqueada&&` → ${o.bandaDesbloqueada}`}</option>)}
                                                 </select>
+                                                {(()=>{const leg=(cfg?.unidadesEspeciales||[]).filter(u=>u.legendaria);return leg.length>0&&!cfg?.permitePersonajeYUnidad&&<small style={{fontSize:'0.75rem',color:'#666'}}>⚠️ Personaje legendario o unidad legendaria ({leg.map(u=>u.nombre).join(', ')}), no las dos.</small>;})()}
                                             </div>
                                             {infoW.tieneWarlord&&<div className="info-warlord">
                                                 <p className="info-line"><strong>{t('insc_equipo.warlord_nombre')}:</strong> {infoW.nombreWarlord}</p>
@@ -408,6 +444,20 @@ function InscripcionSagaEquipos({ torneoId, torneo, user }) {
                                                     {pfCu&&<div className="punto-item-mini"><label htmlFor={`curaids-${index}`}>{getTropa('curaids')}</label><input type="number" inputMode="decimal" id={`curaids-${index}`} value={miembro.puntos.curaids} onChange={(e)=>actualizarPuntos(index,'curaids',e.target.value)} min="0" max={pMax} step="0.5" disabled={loading}/></div>}
                                                     {pfP&&<div className="punto-item-mini"><label htmlFor={`perros-${index}`}>{getTropa('perros')}</label><input type="number" inputMode="decimal" id={`perros-${index}`} value={miembro.puntos.perros} onChange={(e)=>actualizarPuntos(index,'perros',e.target.value)} min="0" max={pMax} step="0.5" disabled={loading}/></div>}
                                                     {uniEsp.map(u=>{const k=u.valor||u.nombre;
+                                                    // Mejora de tropa: botón que suma sus puntos y convierte la tropa base (p.ej. Guardias)
+                                                    if(esMejoraDeTropa(u)){
+                                                        if((infoW.restricciones?.prohibido||[]).includes(u.sustituye)||!permiteTipoTropa(cfg||{},u.sustituye)) return null;
+                                                        const activa=(miembro.unidadesEspeciales?.[k]||0)>0;
+                                                        const tropaBase=infoW.renombrarTropas?.[u.sustituye]||getTropa(u.sustituye);
+                                                        return(
+                                                        <div key={k} className={`punto-item-mini ${u.desbloquedaPorWarlord?'unidad-warlord':''}`}>
+                                                            <label>⭐ {(u.label||u.nombre).trim()}</label>
+                                                            <button type="button" style={estiloBotonMejora(activa)} disabled={loading} onClick={()=>activarMejora(index,u,!activa,uniEsp)}>
+                                                                {activa?`✅ ${tropaBase} → ${u.nombre} (+${u.puntos} pt)`:`⬆️ Convertir ${tropaBase} en ${u.nombre} (+${u.puntos} pt)`}
+                                                            </button>
+                                                            {activa&&!(miembro.puntos[u.sustituye]>0)&&<small style={{fontSize:'0.75rem',color:'#c62828'}}>⚠️ Tienes que incluir {tropaBase}</small>}
+                                                        </div>);
+                                                    }
                                                     // Unidad con varios tamaños: desplegable (se guardan los puntos del tamaño)
                                                     if(Array.isArray(u.tamanos)&&u.tamanos.length>0) return(
                                                         <div key={k} className={`punto-item-mini ${u.desbloquedaPorWarlord?'unidad-warlord':''}`}>

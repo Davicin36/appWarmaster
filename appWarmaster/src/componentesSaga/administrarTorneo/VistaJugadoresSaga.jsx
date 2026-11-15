@@ -164,6 +164,10 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                     const nombre      = unidad?.nombre || key;
                     const esLegendaria= (unidad?.puntos || 0) >= 2 || !!unidad?.legendaria;
                     const tamano      = textoTamanoUnidad(unidad, value);
+                    if (unidad?.sustituye) {
+                        const base = renombreTropaWarlord(unidad.sustituye, warlord, inscrito?.epoca || torneo?.epocas_disponibles, banda) || getTropa(unidad.sustituye);
+                        return <li key={key} className="unidad-legendaria">⭐ {base} → {(unidad.nombre || key).trim()} (+{parseFloat(value)} pt)</li>;
+                    }
                     return (
                         <li key={key} className={esLegendaria ? 'unidad-legendaria' : ''}>
                             {esLegendaria && '⭐ '}{nombre}: {tamano || parseFloat(value)}

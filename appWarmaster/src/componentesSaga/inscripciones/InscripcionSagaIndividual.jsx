@@ -9,6 +9,10 @@ import {
     procesarEpocasYBandas,
     obtenerConfiguracionBanda,
     permiteTipoTropa,
+    esMejoraDeTropa,
+    unidadBloqueadaPorPersonaje,
+    grupoMejora,
+    estiloBotonMejora,
     obtenerOpcionesWarlordLegendario,
     obtenerInfoCompletaWarlord,
     calcularPuntosDisponibles,
@@ -100,12 +104,29 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
     const unidadesEspecialesDisponibles = React.useMemo(() => {
         // Las marcadas como "legendaria" solo si el torneo tiene activadas las unidades legendarias
         const base  = (configuracionBanda.unidadesEspeciales || [])
-            .filter(u => !u.legendaria || Number(torneo?.unidades_legendarias) === 1);
+            .filter(u => !u.legendaria || Number(torneo?.unidades_legendarias) === 1)
+            // Personaje legendario o unidad legendaria, no las dos (salvo MOROS)
+            .filter(u => !unidadBloqueadaPorPersonaje(u, configuracionBanda, warlordSeleccionado));
         const extra = infoWarlord.unidadesDesbloqueadas || [];
         const todas = [...base];
         extra.forEach(u => { if (!todas.find(x => x.nombre === u.nombre)) todas.push({ ...u, desbloquedaPorWarlord: true }); });
         return todas;
-    }, [configuracionBanda.unidadesEspeciales, infoWarlord.unidadesDesbloqueadas, torneo?.unidades_legendarias]);
+    }, [configuracionBanda, infoWarlord.unidadesDesbloqueadas, torneo?.unidades_legendarias, warlordSeleccionado]);
+
+    // Unidades legendarias de la banda (para avisar de que son excluyentes con el personaje)
+    const unidadesLegendariasBanda = (configuracionBanda.unidadesEspeciales || []).filter(u => u.legendaria);
+
+    // Al elegir personaje legendario se quitan las unidades legendarias que ya no se pueden llevar
+    useEffect(() => {
+        const bloqueadas = (configuracionBanda.unidadesEspeciales || [])
+            .filter(u => unidadBloqueadaPorPersonaje(u, configuracionBanda, warlordSeleccionado))
+            .map(u => u.valor || u.nombre);
+        if (bloqueadas.length === 0) return;
+        setUnidadesEspeciales(prev => {
+            if (!bloqueadas.some(k => k in prev)) return prev;
+            const sig = { ...prev }; bloqueadas.forEach(k => delete sig[k]); return sig;
+        });
+    }, [configuracionBanda, warlordSeleccionado]);
 
     // Una unidad con 0 puntos es gratuita: se marca (sí/no) y no cuenta en el total
     const esUnidadGratuita = (u) => Number(u.puntos) === 0;
@@ -223,6 +244,12 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
         if (!permiteMercenarios && p.mercenarios > 0) { p.mercenarios = 0; setDetalleMercenarios(""); cambios = true; }
         if (cambios) setPuntos(p);
         if (!tieneUnidadesEspeciales    && Object.keys(unidadesEspeciales).length > 0)       setUnidadesEspeciales({});
+        // Mejoras de tropa cuya tropa base ya no se puede llevar (p.ej. warlord que prohíbe guardias)
+        unidadesEspecialesDisponibles.filter(esMejoraDeTropa).forEach(u => {
+            const k = u.valor || u.nombre;
+            if ((unidadesEspeciales[k] || 0) > 0 && (estaProhibido(u.sustituye, infoWarlord.restricciones) || !permiteTipoTropa(configuracionBanda, u.sustituye)))
+                setUnidadesEspeciales(prev => { const sig = { ...prev }; delete sig[k]; return sig; });
+        });
         if (!tieneOpcionesBanda         && Object.keys(opcionesBanda).length > 0)            setOpcionesBanda({});
         if (!usaTiposTropaPersonalizados && Object.keys(tiposTropaPersonalizados).length > 0) setTiposTropaPersonalizados({});
     }, [bandaSeleccionada, warlordSeleccionado, infoWarlord, permiteElefantes, permiteCarros, permiteTambor, permiteCuraids, permitePerros, permiteBerserkers, permiteLegionarios, permiteSeguidores, permiteGuardias, permiteGuerreros, permiteLevas, permiteMercenarios, tieneUnidadesEspeciales, tieneOpcionesBanda, usaTiposTropaPersonalizados, permiteCerdos]);
@@ -278,6 +305,16 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
     };
 
     const handleUnidadEspecialChange  = (k, val) => setUnidadesEspeciales(prev => ({ ...prev, [k]: parseFloat(val) || 0 }));
+    // Mejoras de tropa: al elegir una se quitan las demás de su grupo (solo puede haber una)
+    const handleMejoraChange = (u, activar) => setUnidadesEspeciales(prev => {
+        const sig = { ...prev };
+        if (activar) unidadesEspecialesDisponibles
+            .filter(x => esMejoraDeTropa(x) && grupoMejora(x) === grupoMejora(u))
+            .forEach(x => { delete sig[x.valor || x.nombre]; });
+        const k = u.valor || u.nombre;
+        if (activar) sig[k] = u.puntos; else delete sig[k];
+        return sig;
+    });
     const handleUnidadGratuitaChange  = (k, marcada) => setUnidadesGratuitas(prev => ({ ...prev, [k]: marcada }));
     const handleOpcionBandaChange     = (id, val) => setOpcionesBanda(prev => ({ ...prev, [id]: val }));
     const handleTropaPersonalizadaChange = (id, val) => setTiposTropaPersonalizados(prev => ({ ...prev, [id]: parseFloat(val) || 0 }));
@@ -336,6 +373,22 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
         if (warlordSeleccionado && totalPuntos > 0) {
             const v = validarComposicionBanda({ elefantes: puntos.elefantes, carros: puntos.carros, levas: puntos.levas, guardias: puntos.guardias, guerreros: puntos.guerreros, mercenarios: puntos.mercenarios }, infoWarlord.restricciones);
             if (!v.valido) { setError(t('insc_ind.err_restricciones', { errores: v.errores.join(', ') })); return; }
+        }
+
+        // Personaje legendario y unidad legendaria son excluyentes (salvo MOROS)
+        const legendariaConPersonaje = (configuracionBanda.unidadesEspeciales || []).find(u =>
+            unidadBloqueadaPorPersonaje(u, configuracionBanda, warlordSeleccionado) && (unidadesEspeciales[u.valor || u.nombre] || 0) > 0);
+        if (legendariaConPersonaje) {
+            setError(`No puedes llevar a la vez personaje legendario y ${legendariaConPersonaje.nombre}: elige uno de los dos`);
+            return;
+        }
+
+        // Una mejora de tropa necesita que se lleve la tropa que sustituye
+        const mejoraSinTropa = unidadesEspecialesDisponibles.find(u =>
+            esMejoraDeTropa(u) && (unidadesEspeciales[u.valor || u.nombre] || 0) > 0 && !(puntos[u.sustituye] > 0));
+        if (mejoraSinTropa) {
+            setError(`${mejoraSinTropa.nombre}: tienes que incluir ${infoWarlord.renombrarTropas?.[mejoraSinTropa.sustituye] || getTropa(mejoraSinTropa.sustituye)} para poder convertirlos`);
+            return;
         }
 
         try {
@@ -484,6 +537,11 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
                                     </option>
                                 ))}
                             </select>
+                            {unidadesLegendariasBanda.length > 0 && !configuracionBanda.permitePersonajeYUnidad && (
+                                <small className="form-help-text">
+                                    ⚠️ Personaje legendario o unidad legendaria ({unidadesLegendariasBanda.map(u => u.nombre).join(', ')}), no las dos.
+                                </small>
+                            )}
                         </div>
 
                         {infoWarlord.tieneWarlord && (
@@ -634,6 +692,24 @@ function InscripcionSagaIndividual({ torneoId, torneo, user }) {
                                     )}
                                     {tieneUnidadesEspeciales && unidadesEspecialesDisponibles.map(u => {
                                         const k = u.valor || u.nombre;
+                                        // Mejora de tropa: botón que suma sus puntos y convierte la tropa base (p.ej. Guardias)
+                                        if (esMejoraDeTropa(u)) {
+                                            if (estaProhibido(u.sustituye, infoWarlord.restricciones) || !permiteTipoTropa(configuracionBanda, u.sustituye)) return null;
+                                            const activa    = (unidadesEspeciales[k] || 0) > 0;
+                                            const tropaBase = infoWarlord.renombrarTropas?.[u.sustituye] || getTropa(u.sustituye);
+                                            return (
+                                                <div key={k} className={`punto-item ${u.desbloquedaPorWarlord ? 'unidad-warlord' : ''}`}>
+                                                    <label>⭐ {(u.label || u.nombre).trim()}</label>
+                                                    <button type="button" style={estiloBotonMejora(activa)} disabled={loading}
+                                                        onClick={() => handleMejoraChange(u, !activa)}>
+                                                        {activa
+                                                            ? `✅ ${tropaBase} → ${u.nombre} (+${u.puntos} pt)`
+                                                            : `⬆️ Convertir ${tropaBase} en ${u.nombre} (+${u.puntos} pt)`}
+                                                    </button>
+                                                    {activa && !(puntos[u.sustituye] > 0) && <small className="restriccion-warning">⚠️ Tienes que incluir {tropaBase}</small>}
+                                                </div>
+                                            );
+                                        }
                                         // Unidad con varios tamaños: desplegable (se guardan los puntos del tamaño)
                                         if (Array.isArray(u.tamanos) && u.tamanos.length > 0) return (
                                             <div key={k} className={`punto-item ${u.desbloquedaPorWarlord ? 'unidad-warlord' : ''}`}>

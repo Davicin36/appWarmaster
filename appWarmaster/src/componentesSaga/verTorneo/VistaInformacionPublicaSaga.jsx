@@ -152,6 +152,10 @@ const MostrarComposicion = ({ composicion, torneo, inscrito, banda, mostrarWarlo
                     const nombre = getTropa(key) !== key ? getTropa(key) : (unidad?.label || unidad?.nombre || key);
                     const esLegendaria= (unidad?.puntos || 0) >= 2 || !!unidad?.legendaria;
                     const tamano = textoTamanoUnidad(unidad, value);
+                    if (unidad?.sustituye) {
+                        const base = renombreTropaWarlord(unidad.sustituye, warlord, inscrito?.epoca || torneo?.epocas_disponibles, banda) || getTropa(unidad.sustituye);
+                        return <li key={key} className="unidad-legendaria">⭐ {base} → {(unidad.nombre || key).trim()} (+{parseFloat(value)} pt)</li>;
+                    }
                     return (
                         <li key={key} className={esLegendaria ? 'unidad-legendaria' : ''}>
                             {esLegendaria && '⭐ '}{nombre}: {tamano || parseFloat(value)}
@@ -337,6 +341,8 @@ function VistaInformacionSaga({ inscritos, equipos, tipoTorneo, torneo, listasOc
                                                                         const label = getTropa(key) !== key ? getTropa(key) : (unidad?.label || key);
                                                                         const esLeg = (unidad?.puntos || 0) >= 2 || !!unidad?.legendaria;
                                                                         const tamano = textoTamanoUnidad(unidad, value);
+                                                                        if (unidad?.sustituye)
+                                                                            return <span key={key} className="unidad-legendaria-inline">⭐ {getTropa(unidad.sustituye)} → {(unidad.nombre || key).trim()} (+{parseFloat(value)} pt)</span>;
                                                                         return (
                                                                             <span key={key} className={esLeg ? 'unidad-legendaria-inline' : ''}>
                                                                                 {esLeg && '⭐ '}{label}: {tamano || parseFloat(value)}

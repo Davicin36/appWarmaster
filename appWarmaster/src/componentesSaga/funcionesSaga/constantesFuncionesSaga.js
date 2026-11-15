@@ -293,7 +293,8 @@ export const BANDA_LABELS = {
     "MOROS": { en: "MOORS" },
     "MILITES CHRISTI": { en: "MILITES CHRISTI" },
     "MUTTATAWI'A": { en: "MUTTATAWI'A" },
-    "PRINCIPES DEL ESTE": { en: "PRINCES OF THE EAST" },
+    "PRINCIPES DEL ESTE - PRINCIPADOS RUSOS": { en: "PRINCES OF THE EAST - RUSSIAN PRINCIPALITIES" },
+    "PRINCIPES DEL ESTE - GRAN DUCADO DE LITUANIA": { en: "PRINCES OF THE EAST - GREAT DUCHY OF LITUANIA" },
     "PUEBLOS PAGANOS": { en: "PAGAN PEOPLES" },
     "POLACOS": { en: "POLISH" },
     "SARRACERNOS": { en: "SARRACENS" },
@@ -556,7 +557,6 @@ export const BANDAS_POR_EPOCA = {
         { nombre: "PICTOS" },
         { nombre: "HUNOS" },
         { nombre: "SASÁNIDAS", permiteElefantes: true },
-        { nombre: "ESCOTOS de INVASIONES" },
         { nombre: "ALT CLUT Y MANACO GODODDIN" },
         { nombre: "CYMRY" },
         { nombre: "VÁNDALOS" },
@@ -938,29 +938,39 @@ export const BANDAS_POR_EPOCA = {
     ],
     "Cruzadas": [
         { nombre: "BIZANTINOS",
-            unidadesLegendarias: [{
-                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
-                opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
-                ],
-            }],
+            unidadesEspeciales: [{
+                valor: "guardia varangiana",
+                nombre: "Guardia Varangiana",
+                label: "Guardia Varangiana (solo 1 punto, máx. hasta 8 guardias)",
+                legendaria: true,
+                // Mejora: por +1 punto los Guardias de la banda pasan a ser Guardia Varangiana
+                sustituye: "guardias",
+                puntos: 1
+            },{
+                valor: "athanatoi",
+                nombre: "Athanatoi",
+                label: "Athanatoi (solo 1 punto, máx. hasta 8 guardias)",
+                legendaria: true,
+                sustituye: "guardias",
+                puntos: 1
+            },
+            ],
          },
         { nombre: "CRUZADOS BÁTICOS",
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "enrique", nombre: "ENRIQUE El León, Duque de Sajonia y Baviera",  costeEnPuntos: 1 },
+                    { valor: "absalon", nombre: "ABSALON, Obispo de Roskilde y Arzobispo de Lund",  costeEnPuntos: 1,},
                 ],
             }],
-        },
+         },
         { nombre: "CRUZADOS DE TIERRA SANTA",
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "godofredo", nombre: "GODOFREDO DE BOUBILLON,Sanctisepulchri Advocatus",  costeEnPuntos: 1 },
+                    { valor: "pedro", nombre: "PEDRO, El Ermitaño",  costeEnPuntos: 1, restriccionesAdicionales: { prohibido: ["guardias" ] }},
                 ],
             }],
         },
@@ -968,26 +978,42 @@ export const BANDAS_POR_EPOCA = {
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "hermann", nombre: "HERMANN VON SALZA, Gran Maestre de la Orden Teutonica",  costeEnPuntos: 1, restriccionesAdicionales: { prohibido: ["levas" ] } }
                 ],
             }],
+            unidadesEspeciales: [{
+                    valor: "hermandad de la espada",
+                    nombre: "Hermandad de la Espada",
+                    label: "Hermandad de la Espada (solo 1 punto,máx. hasta 8 guardias)",
+                    legendaria: true,
+                    // Mejora: por +1 punto los Guardias pasan a ser Hermandad de la Espada
+                    sustituye: "guardias",
+                    puntos: 1
+                }],
          },
         { nombre: "MOROS",
+            // Excepción: los Moros pueden llevar personaje legendario Y unidad legendaria a la vez
+            permitePersonajeYUnidad: true,
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "yusuf", nombre: "YUSUF IBN TASUFIN AS-SANHAJI",  costeEnPuntos: 1 }
                 ],
             }],
+            unidadesEspeciales: [{
+                    valor: "guardia negra",
+                    nombre: "Guardia Negra",
+                    label: "Guardia Negra (2 puntos son 8 guardias)",
+                    legendaria: true,
+                    puntos: 2
+                }],
          },
         { nombre: "MILITES CHRISTI", tiposTropaPermitidos: ['guardias', 'guerreros', 'mercenarios'],
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "raymond", nombre: "RAYMOND DE PUY, Gran Maestre de la Orden de San Juan de Jerusalén",  costeEnPuntos: 1 },
+                    { valor: "pobres", nombre: "LOS POBRES COMPAÑEROS DE CRISTO, y el Templo de Salomón",  costeEnPuntos: 2, restriccionesAdicionales: { prohibido: ["guardias"] } },
                 ],
             }],
          },
@@ -995,26 +1021,43 @@ export const BANDAS_POR_EPOCA = {
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "rashid", nombre: "RASHID AL-DIN SINAN, El viejo de la Montaña",  costeEnPuntos: 1 },
+                    { valor: "abdullah", nombre: "ABDULLAH YASIN, Fundador de los Almorávides",  costeEnPuntos: 1 },
                 ],
             }],
          },
-        { nombre: "PRINCIPES DEL ESTE", permiteCarros: true,
+        { nombre: "PRINCIPES DEL ESTE - PRINCIPADOS RUSOS", permiteCarros: true,
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "roman", nombre: "ROMAN El Grande, Príncipe de Galitzia-Volhynia",  costeEnPuntos: 1 },
+                    { valor: "alejandro", nombre: "ALEJANDRO NEVSKI",  costeEnPuntos: 1 },
                 ],
             }],
+         },
+        { nombre: "PRINCIPES DEL ESTE - GRAN DUCADO DE LITUANIA", permiteCarros: true,
+            unidadesLegendarias: [{
+                id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
+                opciones: [
+                    { valor: "mindaugas", nombre: "MINDAUGAS, Gran Rey de Lituania",  costeEnPuntos: 1 }
+                ],
+            }],
+            unidadesEspeciales: [{
+                        valor: "nobles samogitanos",
+                        nombre: "Nobles Samogitanos",
+                        label: "Nobles Samogitanos (1 punto convierte hasta 8 guardias)",
+                        legendaria: true,
+                        // Mejora: por +1 punto los Guardias pasan a ser Nobles Samogitanos
+                        sustituye: "guardias",
+                        puntos: 1
+                    }],
          },
         { nombre: "PUEBLOS PAGANOS",
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "vanem", nombre: "VANEM LEMBITU",  costeEnPuntos: 1 },
+                    { valor: "niklot", nombre: "NIKLOT, Último Knes de los Abodritas",  costeEnPuntos: 1 },
                 ],
             }],
          },
@@ -1022,8 +1065,15 @@ export const BANDAS_POR_EPOCA = {
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "conrado", nombre: "CONRADO, Duque de Mazovia",  costeEnPuntos: 1,
+                         unidadesEspecialesDesbloqueadas: [{
+                          valor:"caballeros_teutones",
+                          nombre: "Caballeros Teutonicos",
+                          label: "Caballeros Teutónicos (solo 2 puntos)",
+                          puntos: 2, step: 1,
+                      }],
+                     },
+                    { valor: "boleslav", nombre: "BOLESLAV III BOUCHE.TORSE",  costeEnPuntos: 1 },
                 ],
             }],
          },
@@ -1031,8 +1081,8 @@ export const BANDAS_POR_EPOCA = {
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "saladino", nombre: "SALADINO, El Caballero del Islam",  costeEnPuntos: 1 },
+                    { valor: "kilij", nombre: "KILIJ ARSLAN",  costeEnPuntos: 1 },
                 ],
             }],
          },
@@ -1040,17 +1090,17 @@ export const BANDAS_POR_EPOCA = {
             unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "rodrigo", nombre: "RODRIGO DÍAS DE VIVAR, EL CID Campeador",  costeEnPuntos: 1 },
+                    { valor: "garcia", nombre: "GARCIA ORDOÑEZ, El Crespo de Grañón",  costeEnPuntos: 1 },
                 ],
             }],
          },
         { nombre: "MONGOLES", permiteTambor: true,
-            unidadesLegendarias: [{
+           unidadesLegendarias: [{
                 id: "warlord_legendario", label: "Warlord Legendario", tipo: "select", obligatorio: false,
                 opciones: [
-                    { valor: "viriato", nombre: "Viriato",  costeEnPuntos: 1 },
-                    { valor: "punicus", nombre: "Punicus",  costeEnPuntos: 1 },
+                    { valor: "subotai", nombre: "SUBOTAI, El Ejecutor del Emperador",  costeEnPuntos: 1 },
+                    { valor: "jorezmitas", nombre: "CAMELLEROS JOREZMITAS",  costeEnPuntos: 1 }
                 ],
             }],
          },
@@ -1488,6 +1538,30 @@ export const textoTamanoUnidad = (unidad, valor) => {
     return t ? `${t.minis} minis (${t.puntos} pts)` : null;
 };
 
+// ── Mejoras de tropa (p.ej. Hermandad de la Espada): por +N puntos una tropa de la banda
+// (normalmente los Guardias) pasa a ser esa unidad. Se marcan con `sustituye: "guardias"`.
+export const esMejoraDeTropa = (unidad) => !!unidad?.sustituye;
+
+// Las mejoras del mismo grupo son excluyentes: solo se puede elegir una.
+// Por defecto el grupo es la tropa que sustituyen (no se pueden convertir los Guardias en dos cosas a la vez);
+// se puede forzar otro grupo con `grupo: "..."`.
+// Personaje legendario (warlord) y unidad legendaria de la banda son excluyentes:
+// o uno o la otra. Excepción: bandas con `permitePersonajeYUnidad: true` (MOROS).
+// Las unidades que desbloquea el propio warlord no cuentan (vienen con él).
+export const unidadBloqueadaPorPersonaje = (unidad, configuracionBanda, warlordSeleccionado) =>
+    !!unidad?.legendaria && !unidad?.desbloquedaPorWarlord && !!warlordSeleccionado && !configuracionBanda?.permitePersonajeYUnidad;
+
+export const grupoMejora = (unidad) => unidad?.grupo || unidad?.sustituye || null;
+
+// Estilo del botón de mejora (azul sin seleccionar, verde seleccionado)
+export const estiloBotonMejora = (activa) => ({
+    width: '100%', padding: '0.5rem 0.75rem', borderRadius: '6px', cursor: 'pointer',
+    fontWeight: 600, fontSize: '0.85rem', textAlign: 'left',
+    border: `2px solid ${activa ? '#2e7d32' : '#1565c0'}`,
+    background: activa ? '#2e7d32' : '#fff',
+    color: activa ? '#fff' : '#1565c0',
+});
+
 // Busca la definición de una unidad especial por su clave (valor o nombre) en todas las bandas
 export const buscarUnidadEspecial = (clave) => {
     for (const ep in BANDAS_POR_EPOCA) {
@@ -1587,6 +1661,7 @@ export const obtenerConfiguracionBanda = (nombreBanda, epocaBanda = null) => {
             permiteLegionarios: banda.permiteLegionarios || false,
             permiteSeguidores: banda.permiteSeguidores || false,
             permiteLideres: banda.permiteLideres || false,
+            permitePersonajeYUnidad: banda.permitePersonajeYUnidad || false,
             unidadesEspeciales: banda.unidadesEspeciales || [],
             tiposTropaPermitidos: banda.tiposTropaPermitidos || null,
             opcionesBanda: banda.opcionesBanda || [],
