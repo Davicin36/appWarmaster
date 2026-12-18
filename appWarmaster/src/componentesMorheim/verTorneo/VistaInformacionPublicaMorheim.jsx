@@ -109,7 +109,7 @@ function VistaInformacionMorheim({ inscritos, tipoTorneo, estadoTorneo, torneoId
                                     </div>
 
                                     <div className="banda-info">
-                                        <p><strong>Nombre Banda:</strong> {inscrito.nombre_banda || "Sin definir"}</p>
+                                        <p><strong>Nombre Banda:</strong> {inscrito.nombre_banda  || inscrito.nombre_ejercito || "Sin definir"}</p>
                                         <p><strong>Banda:</strong> {inscrito.banda || "Sin definir"}</p>
                                     </div>
 
