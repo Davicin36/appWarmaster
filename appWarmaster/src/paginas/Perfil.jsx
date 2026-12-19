@@ -90,6 +90,9 @@ function Perfil() {
         if (s.includes('fow') || s.includes('flames')) return 'torneosFow';
         if (s.includes('epic')) return 'torneosEpic';
         if (s.includes('dracula')) return 'torneosDracula';
+        if (s.includes('mordheim') || s.includes('morheim')) return 'torneosMorheim';
+        if (s.includes('punka')) return 'torneosPunka';
+        if (s.includes('bolt')) return 'torneosBolt';
         return 'torneosSaga';
     };
 
@@ -175,7 +178,7 @@ function Perfil() {
         if (!paisObj?.codigo) return;
         try {
             setLoadingCP(true);
-            const response = await fetch(`http://api.zippopotam.us/${paisObj.codigo}/${codigoPostal}`);
+            const response = await fetch(`https://api.zippopotam.us/${paisObj.codigo}/${codigoPostal}`);
             if (!response.ok) throw new Error('CP no encontrado');
             const data = await response.json();
             if (data.places?.length > 0) {
@@ -279,7 +282,7 @@ function Perfil() {
         if (passwordData.passwordNueva.length < 6) {
             setErrorPassword(t('registro.errores.password_corta')); return false;
         }
-        if (!/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d@$!%*#?&]{6,}$/.test(passwordData.passwordNueva)) {
+        if (!/^(?=.*\p{L})(?=.*\d).{6,}$/u.test(passwordData.passwordNueva)) {
             setErrorPassword(t('registro.errores.password_formato')); return false;
         }
         return true;
@@ -333,7 +336,10 @@ function Perfil() {
         { key: 'WARMASTER',icono: '⚔️', label: 'WARMASTER' },
         { key: 'FOW',      icono: '⚔️', label: 'FLAMES OF WAR' },
         { key: 'EPIC',     icono: '⚔️', label: 'EPIC' },
-        { key: 'DRACULA',  icono: '⚔️', label: 'DRACULA' }
+        { key: 'DRACULA',  icono: '⚔️', label: 'DRACULA' },
+        { key: 'MORDHEIM', icono: '⚔️', label: 'MORDHEIM' },
+        { key: 'PUNKA',    icono: '⚔️', label: 'PUNKAPOCALYPTIC' },
+        { key: 'BOLT',     icono: '⚔️', label: 'BOLT ACTION' }
     ];
 
     return (

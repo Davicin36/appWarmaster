@@ -112,6 +112,17 @@ function Registrarse({ onOpenLogin }) {
         await buscarLocalidadCP(cp, formData.pais);
     };
 
+    // Lleva la pantalla al campo con error (en el móvil el aviso de arriba no se ve al pulsar el botón)
+    const irAlCampo = (campo) => {
+        setTimeout(() => {
+            const el = document.getElementById(campo === 'terminos' ? 'aceptaTerminos' : campo)
+                || document.querySelector('.register-form .error-message');
+            if (!el) return;
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            if (typeof el.focus === 'function') el.focus({ preventScroll: true });
+        }, 0);
+    };
+
     const validarFormulario = () => {
         const nuevosErrores = {};
 
@@ -143,7 +154,8 @@ function Registrarse({ onOpenLogin }) {
             nuevosErrores.password = t('registro.errores.password_requerida');
         } else if (formData.password.length < 6) {
             nuevosErrores.password = t('registro.errores.password_corta');
-        } else if (!/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z\d@$!%*#?&]{6,}$/.test(formData.password)) {
+        // Al menos una letra (también ñ, á...) y un número; cualquier otro carácter vale (. - _ espacios...)
+        } else if (!/^(?=.*\p{L})(?=.*\d).{6,}$/u.test(formData.password)) {
             nuevosErrores.password = t('registro.errores.password_formato');
         }
 
@@ -158,6 +170,7 @@ function Registrarse({ onOpenLogin }) {
         setErrors(nuevosErrores);
         if (Object.keys(nuevosErrores).length > 0) {
             setError(Object.values(nuevosErrores)[0]);
+            irAlCampo(Object.keys(nuevosErrores)[0]);
             return false;
         }
         return true;
@@ -194,11 +207,13 @@ function Registrarse({ onOpenLogin }) {
                     if (onOpenLogin) onOpenLogin();
                 }, 2000);
             } else {
-                setError(resultado.error || t('registro.errores.generico'));
+                setError(resultado.error || resultado.mensaje || t('registro.errores.generico'));
+                irAlCampo(null);
             }
         } catch (err) {
             console.error("Error en registro:", err);
-            setError(t('registro.errores.conexion'));
+            setError(err?.message || t('registro.errores.conexion'));
+            irAlCampo(null);
         } finally {
             setLoading(false);
         }
