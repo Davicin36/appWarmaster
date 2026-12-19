@@ -121,7 +121,7 @@ function PrincipalSaga({ onOpenLogin }) {
                                             <strong>{torneo.nombre_torneo}</strong>
                                         </td>
                                         <td data-label={t('tabla.tipo')}>
-                                            <strong>{torneo.tipo_torneo === 'Por equipos' ? t('tabla.por_equipos') : t('tabla.individual')}</strong>
+                                            <strong>{torneo.tipo_torneo === 'Por equipos' ? t('tabla.por_equipo') : t('tabla.individual')}</strong>
                                             {torneo.tipo_torneo === 'Por equipos' && (
                                                 <small className="torneo-info-extra">
                                                     ({torneo.equipos_max} {t('tabla.equipos')} / {torneo.num_jugadores_equipo} {t('tabla.jugadores')})
