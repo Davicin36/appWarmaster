@@ -72,38 +72,46 @@ router.post('/registro', async (req, res) => {
   const paisCodigo    = normalizarPais(req.body.pais);   // 'España' o 'ES' → 'ES'
   const { password, aceptaTerminos } = req.body;
 
+  // Deja en el log de Render por qué se rechaza cada registro (nunca la contraseña)
+  const rechazar = (motivo, detalle = '') => {
+    console.warn(`⚠️ Registro rechazado [${email || 'sin email'}]: ${motivo}${detalle ? ` | ${detalle}` : ''}`);
+    return res.status(400).json(errorResponse(motivo));
+  };
+
   if (!aceptaTerminos) {
-    return res.status(400).json(errorResponse('Debes aceptar los Términos y Condiciones'));
+    return rechazar('Debes aceptar los Términos y Condiciones');
   }
 
   if (!nombre || !apellidos || !email || !password) {
-    return res.status(400).json(errorResponse('Nombre, apellidos, email y contraseña son obligatorios'));
+    return rechazar('Nombre, apellidos, email y contraseña son obligatorios');
   }
 
   if (!validarEmail(email)) {
-    return res.status(400).json(errorResponse('Formato de email no válido'));
+    return rechazar('Formato de email no válido');
   }
 
   if (password.length < 6) {
-    return res.status(400).json(errorResponse('La contraseña debe tener al menos 6 caracteres'));
+    return rechazar('La contraseña debe tener al menos 6 caracteres', `longitud=${password.length}`);
   }
 
   if (!paisCodigo) {
-    return res.status(400).json(errorResponse('Debes seleccionar un país válido'));
+    return rechazar('Debes seleccionar un país válido', `pais recibido="${req.body.pais}"`);
   }
 
   if (!codigo_postal) {
-    return res.status(400).json(errorResponse('El código postal es obligatorio'));
+    return rechazar('El código postal es obligatorio');
   }
 
   const validacionCP = validarCodigoPostal(codigo_postal, nombrePais(paisCodigo, 'es'));
   if (!validacionCP.valido) {
-    return res.status(400).json(errorResponse(validacionCP.mensaje || 'Código postal inválido'));
+    return rechazar(validacionCP.mensaje || 'Código postal inválido', `pais=${paisCodigo} cp="${codigo_postal}"`);
   }
 
   if (!localidad || localidad.length < 2 || localidad.length > 100) {
-    return res.status(400).json(errorResponse('La localidad debe tener entre 2 y 100 caracteres'));
+    return rechazar('La localidad debe tener entre 2 y 100 caracteres', `localidad="${localidad || ''}"`);
   }
+
+  console.log(`📝 Registro válido, guardando [${email}] pais=${paisCodigo} cp=${codigo_postal}`);
 
   // ── 2. Guardar ──
   const connection = await pool.getConnection();
@@ -128,6 +136,7 @@ router.post('/registro', async (req, res) => {
       // Ya registrado y activo → error
       if (usuario.estado_cuenta !== 'pendiente_registro') {
         await connection.rollback();
+        console.warn(`⚠️ Registro rechazado [${email}]: email ya registrado (estado ${usuario.estado_cuenta})`);
         return res.status(400).json(errorResponse('Este email ya está registrado'));
       }
 
